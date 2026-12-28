@@ -41,7 +41,7 @@ export function DailySection({ data, error, loading }: DailySectionProps) {
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
 
       {data ? (
-        <div className="grid min-h-0 min-w-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
+        <div className="grid min-w-0 items-stretch gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
           <WeatherForecastPanel data={data} />
           <CalendarPanel data={data} />
         </div>
@@ -54,7 +54,7 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
   const { weather, sun } = data
 
   return (
-    <article className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#0b1219] p-3">
+    <article className="flex h-full min-w-0 flex-col rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#0b1219] p-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 text-[#38bdf8]">
           <WeatherIcon condition={weather.current.condition} className="h-9 w-9 shrink-0" />
@@ -100,7 +100,7 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
         )}
       </div>
 
-      <ul className="mt-1.5 min-h-0 flex-1 divide-y divide-white/5 overflow-y-auto">
+      <ul className="mt-1.5 divide-y divide-white/5">
         {weather.daily.length === 0 ? (
           <li className="py-1.5 text-sm text-slate-400">Daily forecast unavailable</li>
         ) : (
@@ -130,11 +130,11 @@ function CalendarPanel({ data }: { data: DailyPayload }) {
   const doneForToday = !empty && !highlight && agenda.length === 0
 
   return (
-    <article className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#0b1219] p-3">
+    <article className="flex h-full min-w-0 flex-col rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#0b1219] p-3">
       <h3 className="text-[11px] font-semibold tracking-[0.18em] text-[#38bdf8] uppercase">Today</h3>
 
       {empty ? (
-        <div className="mt-3 flex flex-1 flex-col items-start justify-center rounded-xl border border-dashed border-white/10 bg-black/20 px-3 py-4">
+        <div className="mt-3 flex flex-col items-start justify-center rounded-xl border border-dashed border-white/10 bg-black/20 px-3 py-4">
           <p className="text-sm font-medium text-slate-100">No events left today</p>
           <p className="mt-1 text-xs text-slate-400">The rest of the day is clear.</p>
         </div>
@@ -144,7 +144,7 @@ function CalendarPanel({ data }: { data: DailyPayload }) {
           {doneForToday ? (
             <p className="mt-2 text-xs text-slate-400">No events left today. Earlier events are listed below.</p>
           ) : null}
-          <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
+          <div className="mt-2">
             <h4 className="text-[11px] font-semibold tracking-[0.16em] text-slate-400 uppercase">
               {doneForToday ? 'Today’s events' : 'Rest of the day'}
             </h4>

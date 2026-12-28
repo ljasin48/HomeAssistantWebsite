@@ -38,6 +38,8 @@ To preview the empty agenda while Demo Mode is on, open [http://localhost:5173/?
 
 The **Devices** section shows demo lights, switches, and plugs on an interactive home map. Click a map marker or a control to toggle it. Dimmable lights also show a brightness slider. Live Home Assistant device control stays paused while Demo Mode is on.
 
+The **Energy Tesla** section sits under Devices and shows four demo widgets: solar inverter, wall connector, Model 3, and Model Y. The solar inverter groups live flow and today’s totals as Solar, Home, and Grid. To preview the disconnected state, open [http://localhost:5173/?tesla=missing](http://localhost:5173/?tesla=missing).
+
 ### Production build on your Mac
 
 ```bash
@@ -105,4 +107,5 @@ The browser talks only to this app:
 - `GET /api/devices` — demo lights, switches, plugs, and room map
 - `POST /api/devices/:deviceId/toggle` — toggle a demo device
 - `POST /api/devices/:deviceId/brightness` — set demo brightness for a dimmable light
+- `GET /api/tesla` — demo solar inverter, wall connector, day summary, and vehicles
 - `WS /ws/ha` — authenticated Home Assistant WebSocket proxy

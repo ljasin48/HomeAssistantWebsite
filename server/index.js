@@ -151,6 +151,11 @@ app.post('/api/devices/:deviceId/brightness', (req, res) => {
   res.json({ device, devices: loadDevicesPayload().devices })
 })
 
+app.get('/api/tesla', (req, res) => {
+  const missing = String(req.query.missing || '') === '1'
+  res.json(loadTeslaPayload({ missing }))
+})
+
 if (existsSync(DIST)) {
   app.use(express.static(DIST, { index: false, maxAge: '1h' }))
   app.get(/^(?!\/api\/|\/ws\/).*/, (req, res, next) => {
@@ -214,6 +219,74 @@ function toggleDemoDevice(deviceId) {
     }
   }
   return { ...device }
+}
+
+function loadTeslaPayload({ missing }) {
+  if (missing) {
+    return {
+      demo: true,
+      connected: false,
+      reason: 'missing',
+      setupHint:
+        'Energy Tesla stays in Demo Mode for now. Live Tesla data will come from Home Assistant when that integration is connected.',
+      solar: null,
+      wallConnector: null,
+      vehicles: [],
+      summary: null,
+    }
+  }
+
+  return {
+    demo: true,
+    connected: true,
+    reason: 'demo',
+    setupHint: null,
+    solar: {
+      productionKw: 4.8,
+      homeUsageKw: 2.1,
+      gridFlowKw: -1.3,
+      gridState: 'exporting',
+    },
+    wallConnector: {
+      name: 'Garage Wall Connector',
+      state: 'charging',
+      powerKw: 7.2,
+      vehicle: 'Model Y',
+      sessionKwh: 12.4,
+      dailyKwh: 18.6,
+      lifetimeKwh: 4821.6,
+    },
+    vehicles: [
+      {
+        id: 'vehicle.model_3',
+        name: 'Model 3',
+        chargePercent: 54,
+        rangeMiles: 148,
+        chargingState: 'idle',
+        chargeLimitPercent: 80,
+        location: 'Office',
+        climateOn: true,
+        insideTempF: 71,
+      },
+      {
+        id: 'vehicle.model_y',
+        name: 'Model Y',
+        chargePercent: 82,
+        rangeMiles: 246,
+        chargingState: 'charging',
+        chargeLimitPercent: 90,
+        location: 'Home',
+        climateOn: false,
+        insideTempF: 68,
+      },
+    ],
+    summary: {
+      producedKwh: 28.4,
+      usedKwh: 19.7,
+      exportedKwh: 8.1,
+      importedKwh: 1.2,
+    },
+  }
 }
 
 function setDemoBrightness(deviceId, brightness) {
