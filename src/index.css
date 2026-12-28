@@ -45,6 +45,88 @@ body {
   background: rgba(0, 0, 0, 0.22);
 }
 
+.solar-producing {
+  --solar-glow: 0;
+  border-color: rgba(250, 204, 21, calc(0.28 + 0.55 * var(--solar-glow)));
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(250, 204, 21, calc(0.1 + 0.28 * var(--solar-glow))), transparent 58%),
+    linear-gradient(180deg, rgba(22, 32, 44, 0.92), rgba(11, 18, 25, 0.96));
+  box-shadow:
+    inset 0 1px 0 rgba(254, 240, 138, calc(0.08 + 0.2 * var(--solar-glow))),
+    0 0 calc(8px + 26px * var(--solar-glow)) rgba(234, 179, 8, calc(0.16 + 0.5 * var(--solar-glow))),
+    0 10px 28px rgba(0, 0, 0, 0.22);
+}
+
+.wall-providing {
+  --wall-glow: 0;
+  border-color: rgba(52, 211, 153, calc(0.32 + 0.5 * var(--wall-glow)));
+  background:
+    radial-gradient(120% 90% at 50% 0%, rgba(16, 185, 129, calc(0.12 + 0.28 * var(--wall-glow))), transparent 58%),
+    linear-gradient(180deg, rgba(22, 32, 44, 0.92), rgba(11, 18, 25, 0.96));
+  box-shadow:
+    inset 0 1px 0 rgba(167, 243, 208, calc(0.08 + 0.2 * var(--wall-glow))),
+    0 0 calc(8px + 26px * var(--wall-glow)) rgba(16, 185, 129, calc(0.18 + 0.48 * var(--wall-glow))),
+    0 10px 28px rgba(0, 0, 0, 0.22);
+  animation: wall-providing-glow 1.8s ease-in-out infinite;
+}
+
+@keyframes wall-providing-glow {
+  0%,
+  100% {
+    box-shadow:
+      inset 0 1px 0 rgba(167, 243, 208, calc(0.08 + 0.16 * var(--wall-glow))),
+      0 0 calc(8px + 18px * var(--wall-glow)) rgba(16, 185, 129, calc(0.16 + 0.34 * var(--wall-glow))),
+      0 10px 28px rgba(0, 0, 0, 0.22);
+  }
+  50% {
+    box-shadow:
+      inset 0 1px 0 rgba(167, 243, 208, calc(0.14 + 0.24 * var(--wall-glow))),
+      0 0 calc(12px + 28px * var(--wall-glow)) rgba(52, 211, 153, calc(0.28 + 0.5 * var(--wall-glow))),
+      0 10px 28px rgba(0, 0, 0, 0.22);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wall-providing {
+    animation: none;
+  }
+}
+
+.charge-bar-charging::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(167, 243, 208, 0.95), transparent);
+  animation: charge-bar-glow 1.4s linear infinite;
+}
+
+@keyframes charge-bar-glow {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+
+.charge-limit-thumb {
+  border: 2px solid rgba(226, 232, 240, 0.95);
+  background: #0f172a;
+  box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.6);
+  cursor: pointer;
+  padding: 0;
+}
+
+.charge-limit-thumb:disabled {
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .charge-bar-charging::after {
+    animation: none;
+  }
+}
+
 .ecobee-heating {
   border-color: rgba(248, 113, 113, 0.85);
   background:

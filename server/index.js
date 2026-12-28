@@ -270,10 +270,88 @@ app.post('/api/climate/fan', async (req, res) => {
 
 app.get('/api/tesla', async (req, res) => {
   const missing = String(req.query.missing || '') === '1'
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate')
+  res.setHeader('Pragma', 'no-cache')
   try {
-    res.json(await loadTeslaPayload({ missing }))
+    const payload = await loadTeslaPayload({ missing })
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.end(JSON.stringify(payload))
   } catch {
     res.status(502).json({ error: 'Unable to load Tesla data' })
+  }
+})
+
+app.post('/api/tesla/vehicles/:vehicleId/wake', async (req, res) => {
+  const vehicleId = String(req.params.vehicleId || '')
+  try {
+    const payload = await wakeTeslaVehicle(vehicleId)
+    if (!payload) {
+      res.status(404).json({ error: 'Wake is not available for that vehicle' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to wake vehicle' })
+  }
+})
+
+app.post('/api/tesla/vehicles/:vehicleId/climate', async (req, res) => {
+  const vehicleId = String(req.params.vehicleId || '')
+  const on = Boolean(req.body?.on)
+  try {
+    const payload = await setTeslaVehicleClimate(vehicleId, on)
+    if (!payload) {
+      res.status(404).json({ error: 'Climate control is not available for that vehicle' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to change vehicle climate' })
+  }
+})
+
+app.post('/api/tesla/vehicles/:vehicleId/charge', async (req, res) => {
+  const vehicleId = String(req.params.vehicleId || '')
+  try {
+    const payload = await toggleTeslaVehicleCharge(vehicleId)
+    if (!payload) {
+      res.status(404).json({ error: 'Charge control is not available for that vehicle' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to change charging' })
+  }
+})
+
+app.post('/api/tesla/vehicles/:vehicleId/frunk', async (req, res) => {
+  await handleVehicleCommand(req, res, openTeslaVehicleFrunk, 'Frunk control is not available for that vehicle', 'Unable to open frunk')
+})
+
+app.post('/api/tesla/vehicles/:vehicleId/trunk', async (req, res) => {
+  await handleVehicleCommand(req, res, toggleTeslaVehicleTrunk, 'Trunk control is not available for that vehicle', 'Unable to change trunk')
+})
+
+app.post('/api/tesla/vehicles/:vehicleId/lock', async (req, res) => {
+  await handleVehicleCommand(req, res, toggleTeslaVehicleLock, 'Lock control is not available for that vehicle', 'Unable to change lock')
+})
+
+app.post('/api/tesla/vehicles/:vehicleId/homelink', async (req, res) => {
+  await handleVehicleCommand(req, res, pressTeslaVehicleHomelink, 'Homelink is not available for that vehicle', 'Unable to press Homelink')
+})
+
+app.post('/api/tesla/vehicles/:vehicleId/charge-limit', async (req, res) => {
+  const vehicleId = String(req.params.vehicleId || '')
+  const limit = Number(req.body?.limit)
+  try {
+    const payload = await setTeslaVehicleChargeLimit(vehicleId, limit)
+    if (!payload) {
+      res.status(404).json({ error: 'Charge limit is not available for that vehicle' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to change charge limit' })
   }
 })
 
@@ -483,6 +561,7 @@ async function loadTeslaPayload({ missing }) {
       wallConnector: null,
       vehicles: [],
       summary: null,
+      periods: null,
       missing: { solar: true, wallConnector: true, model3: true, modelY: true },
     }
   }
@@ -491,7 +570,293 @@ async function loadTeslaPayload({ missing }) {
   return loadLiveTeslaPayload()
 }
 
+async function wakeTeslaVehicle(vehicleId) {
+  if (DEMO_MODE) return null
+  if (!/^vehicle\.[a-z0-9_]+$/i.test(vehicleId)) return null
+
+  const snapshot = await loadHaSnapshot()
+  const vehicle = readVehiclePayloads(snapshot).find((entry) => entry.id === vehicleId)
+  if (!vehicle?.canWake) return null
+
+  const prefix = vehicleId.replace(/^vehicle\./, '')
+  const entityId = `button.${prefix}_wake`
+  if (!snapshot.byId[entityId] || snapshot.byId[entityId].state === 'unavailable') return null
+
+  await haCallService('button', 'press', { entity_id: entityId })
+  return loadLiveTeslaPayload()
+}
+
+async function setTeslaVehicleClimate(vehicleId, on) {
+  if (!/^vehicle\.[a-z0-9_]+$/i.test(vehicleId)) return null
+  if (DEMO_MODE) {
+    const vehicle = demoVehicles.find((entry) => entry.id === vehicleId)
+    if (!vehicle?.canControlClimate) return null
+    vehicle.climateOn = on
+    return demoTeslaPayload()
+  }
+
+  const snapshot = await loadHaSnapshot()
+  const vehicle = readVehiclePayloads(snapshot).find((entry) => entry.id === vehicleId)
+  if (!vehicle?.canControlClimate) return null
+
+  const prefix = vehicleId.replace(/^vehicle\./, '')
+  const entityId = `climate.${prefix}_climate`
+  if (!snapshot.byId[entityId] || snapshot.byId[entityId].state === 'unavailable') return null
+
+  await haCallService('climate', 'set_hvac_mode', {
+    entity_id: entityId,
+    hvac_mode: on ? 'heat_cool' : 'off',
+  })
+  return loadLiveTeslaPayload()
+}
+
+function chargingStateKey(state) {
+  return String(state || '').toLowerCase()
+}
+
+function isUnpluggedChargingState(state) {
+  const key = chargingStateKey(state)
+  return key === 'disconnected' || key === 'not_connected'
+}
+
+function isActiveChargingState(state) {
+  const key = chargingStateKey(state)
+  return key === 'charging' || key === 'charging_reduced' || key === 'starting'
+}
+
+function vehiclePluggedIn(vehicle, chargeCable) {
+  if (chargeCable && chargeCable.state === 'off') return false
+  if (chargeCable && chargeCable.state === 'on') return true
+  if (vehicle?.pluggedIn === false) return false
+  if (vehicle?.pluggedIn === true) return true
+  return !isUnpluggedChargingState(vehicle?.chargingState)
+}
+
+function vehicleCanToggleCharge(vehicle, chargeSwitch, chargeCable) {
+  if (!vehicle || vehicle.available === false) return false
+  if (!chargeSwitch || chargeSwitch.state === 'unavailable') return false
+  if (!vehiclePluggedIn(vehicle, chargeCable)) return false
+  if (vehicle.chargePercent === null || vehicle.chargeLimitPercent === null) return false
+  return vehicle.chargePercent < vehicle.chargeLimitPercent
+}
+
+async function toggleTeslaVehicleCharge(vehicleId) {
+  if (!/^vehicle\.[a-z0-9_]+$/i.test(vehicleId)) return null
+
+  if (DEMO_MODE) {
+    const vehicle = demoVehicles.find((entry) => entry.id === vehicleId)
+    if (!vehicleCanToggleCharge(vehicle, { state: 'off' }, vehicle?.pluggedIn ? { state: 'on' } : { state: 'off' })) {
+      return null
+    }
+    vehicle.chargingState = isActiveChargingState(vehicle.chargingState) ? 'stopped' : 'charging'
+    return demoTeslaPayload()
+  }
+
+  const snapshot = await loadHaSnapshot()
+  const wallConnector = await readWallConnectorPayload(snapshot)
+  const vehicle = applyWallConnectorCharging(readVehiclePayloads(snapshot), wallConnector).find((entry) => entry.id === vehicleId)
+  if (!vehicle) return null
+
+  const prefix = vehicleId.replace(/^vehicle\./, '')
+  const chargeSwitch = snapshot.byId[`switch.${prefix}_charge`]
+  const chargeCable = snapshot.byId[`binary_sensor.${prefix}_charge_cable`]
+  if (!vehicleCanToggleCharge(vehicle, chargeSwitch, chargeCable)) return null
+
+  const charging = isActiveChargingState(vehicle.chargingState) || chargeSwitch.state === 'on'
+  await haCallService('switch', charging ? 'turn_off' : 'turn_on', { entity_id: chargeSwitch.entity_id })
+  return loadLiveTeslaPayload()
+}
+
+async function handleVehicleCommand(req, res, action, missingMessage, failMessage) {
+  const vehicleId = String(req.params.vehicleId || '')
+  try {
+    const payload = await action(vehicleId)
+    if (!payload) {
+      res.status(404).json({ error: missingMessage })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: failMessage })
+  }
+}
+
+function vehicleCommandPrefix(vehicleId) {
+  if (!/^vehicle\.[a-z0-9_]+$/i.test(vehicleId)) return null
+  return vehicleId.replace(/^vehicle\./, '')
+}
+
+async function openTeslaVehicleFrunk(vehicleId) {
+  const prefix = vehicleCommandPrefix(vehicleId)
+  if (!prefix) return null
+
+  if (DEMO_MODE) {
+    const vehicle = demoVehicles.find((entry) => entry.id === vehicleId)
+    if (!vehicle?.canOpenFrunk) return null
+    vehicle.frunkState = 'open'
+    return demoTeslaPayload()
+  }
+
+  const snapshot = await loadHaSnapshot()
+  const vehicle = readVehiclePayloads(snapshot).find((entry) => entry.id === vehicleId)
+  if (!vehicle?.canOpenFrunk || vehicle.available === false) return null
+  const entityId = `cover.${prefix}_frunk`
+  const entity = snapshot.byId[entityId]
+  if (!entity || entity.state === 'unavailable') return null
+  await haCallService('cover', 'open_cover', { entity_id: entityId })
+  return loadLiveTeslaPayload()
+}
+
+async function toggleTeslaVehicleTrunk(vehicleId) {
+  const prefix = vehicleCommandPrefix(vehicleId)
+  if (!prefix) return null
+
+  if (DEMO_MODE) {
+    const vehicle = demoVehicles.find((entry) => entry.id === vehicleId)
+    if (!vehicle?.canControlTrunk) return null
+    vehicle.trunkState = vehicle.trunkState === 'open' ? 'closed' : 'open'
+    return demoTeslaPayload()
+  }
+
+  const snapshot = await loadHaSnapshot()
+  const vehicle = readVehiclePayloads(snapshot).find((entry) => entry.id === vehicleId)
+  if (!vehicle?.canControlTrunk || vehicle.available === false) return null
+  const entityId = `cover.${prefix}_trunk`
+  const entity = snapshot.byId[entityId]
+  if (!entity || entity.state === 'unavailable') return null
+  const open = String(entity.state || '').toLowerCase() === 'open'
+  await haCallService('cover', open ? 'close_cover' : 'open_cover', { entity_id: entityId })
+  return loadLiveTeslaPayload()
+}
+
+async function toggleTeslaVehicleLock(vehicleId) {
+  const prefix = vehicleCommandPrefix(vehicleId)
+  if (!prefix) return null
+
+  if (DEMO_MODE) {
+    const vehicle = demoVehicles.find((entry) => entry.id === vehicleId)
+    if (!vehicle?.canControlLock) return null
+    vehicle.lockState = vehicle.lockState === 'locked' ? 'unlocked' : 'locked'
+    return demoTeslaPayload()
+  }
+
+  const snapshot = await loadHaSnapshot()
+  const vehicle = readVehiclePayloads(snapshot).find((entry) => entry.id === vehicleId)
+  if (!vehicle?.canControlLock || vehicle.available === false) return null
+  const entityId = `lock.${prefix}_lock`
+  const entity = snapshot.byId[entityId]
+  if (!entity || entity.state === 'unavailable') return null
+  const locked = String(entity.state || '').toLowerCase() === 'locked'
+  await haCallService('lock', locked ? 'unlock' : 'lock', { entity_id: entityId })
+  return loadLiveTeslaPayload()
+}
+
+async function pressTeslaVehicleHomelink(vehicleId) {
+  const prefix = vehicleCommandPrefix(vehicleId)
+  if (!prefix) return null
+
+  if (DEMO_MODE) {
+    const vehicle = demoVehicles.find((entry) => entry.id === vehicleId)
+    if (!vehicle?.canHomelink) return null
+    return demoTeslaPayload()
+  }
+
+  const snapshot = await loadHaSnapshot()
+  const vehicle = readVehiclePayloads(snapshot).find((entry) => entry.id === vehicleId)
+  if (!vehicle?.canHomelink || vehicle.available === false) return null
+  const entityId = `button.${prefix}_homelink`
+  const entity = snapshot.byId[entityId]
+  if (!entity || entity.state === 'unavailable') return null
+  await haCallService('button', 'press', { entity_id: entityId })
+  return loadLiveTeslaPayload()
+}
+
+async function setTeslaVehicleChargeLimit(vehicleId, limit) {
+  if (!/^vehicle\.[a-z0-9_]+$/i.test(vehicleId)) return null
+  if (!Number.isFinite(limit)) return null
+
+  if (DEMO_MODE) {
+    const vehicle = demoVehicles.find((entry) => entry.id === vehicleId)
+    if (!vehicle || vehicle.chargeLimitPercent === null) return null
+    const min = vehicle.chargeLimitMin ?? 50
+    const max = vehicle.chargeLimitMax ?? 100
+    vehicle.chargeLimitPercent = Math.min(max, Math.max(min, Math.round(limit)))
+    return demoTeslaPayload()
+  }
+
+  const snapshot = await loadHaSnapshot()
+  const vehicle = readVehiclePayloads(snapshot).find((entry) => entry.id === vehicleId)
+  if (!vehicle || vehicle.chargeLimitPercent === null) return null
+
+  const prefix = vehicleId.replace(/^vehicle\./, '')
+  const entityId = `number.${prefix}_charge_limit`
+  const entity = snapshot.byId[entityId]
+  if (!entity || entity.state === 'unavailable') return null
+
+  const min = Number(entity.attributes?.min ?? 50)
+  const max = Number(entity.attributes?.max ?? 100)
+  const value = Math.min(max, Math.max(min, Math.round(limit)))
+  await haCallService('number', 'set_value', { entity_id: entityId, value })
+  return loadLiveTeslaPayload()
+}
+
+const demoVehicles = [
+  {
+    id: 'vehicle.model_3',
+    name: 'Model 3',
+    model: 'Model 3',
+    chargePercent: 54,
+    rangeMiles: 148,
+    chargingState: 'idle',
+    chargeLimitPercent: 80,
+    chargeLimitMin: 50,
+    chargeLimitMax: 100,
+    chargeLimitStep: 1,
+    location: 'Office',
+    climateOn: true,
+    insideTempF: 71,
+    available: true,
+    canWake: false,
+    canControlClimate: true,
+    pluggedIn: true,
+    frunkState: 'closed',
+    trunkState: 'closed',
+    lockState: 'locked',
+    canOpenFrunk: true,
+    canControlTrunk: true,
+    canControlLock: true,
+    canHomelink: true,
+  },
+  {
+    id: 'vehicle.model_y',
+    name: 'Model Y',
+    model: 'Model Y',
+    chargePercent: 82,
+    rangeMiles: 246,
+    chargingState: 'charging',
+    chargeLimitPercent: 90,
+    chargeLimitMin: 50,
+    chargeLimitMax: 100,
+    chargeLimitStep: 1,
+    location: 'Home',
+    climateOn: false,
+    insideTempF: 68,
+    available: true,
+    canWake: false,
+    canControlClimate: true,
+    pluggedIn: true,
+    frunkState: 'closed',
+    trunkState: 'closed',
+    lockState: 'unlocked',
+    canOpenFrunk: true,
+    canControlTrunk: true,
+    canControlLock: true,
+    canHomelink: true,
+  },
+]
+
 function demoTeslaPayload() {
+  const periods = demoEnergyPeriods()
   return {
     demo: true,
     connected: true,
@@ -502,51 +867,73 @@ function demoTeslaPayload() {
       homeUsageKw: 2.1,
       gridFlowKw: -1.3,
       gridState: 'exporting',
+      panelCount: 20,
+      capacityKw: 8.6,
     },
     wallConnector: {
       name: 'Garage Wall Connector',
       state: 'charging',
       powerKw: 7.2,
-      vehicle: 'Model Y',
+      vehicle: 'SpaceY',
+      connected: true,
       sessionKwh: 12.4,
       dailyKwh: 18.6,
       lifetimeKwh: 4821.6,
+      voltageV: 240,
+      currentA: 30,
     },
-    vehicles: [
-      {
-        id: 'vehicle.model_3',
-        name: 'Model 3',
-        model: 'Model 3',
-        chargePercent: 54,
-        rangeMiles: 148,
-        chargingState: 'idle',
-        chargeLimitPercent: 80,
-        location: 'Office',
-        climateOn: true,
-        insideTempF: 71,
-        available: true,
-      },
-      {
-        id: 'vehicle.model_y',
-        name: 'Model Y',
-        model: 'Model Y',
-        chargePercent: 82,
-        rangeMiles: 246,
-        chargingState: 'charging',
-        chargeLimitPercent: 90,
-        location: 'Home',
-        climateOn: false,
-        insideTempF: 68,
-        available: true,
-      },
-    ],
+    vehicles: demoVehicles.map((vehicle) => {
+      const charging = String(vehicle.chargingState || '').toLowerCase() === 'charging'
+      const remainingMinutes = charging ? 48 : null
+      const at = remainingMinutes ? new Date(Date.now() + remainingMinutes * 60_000).toISOString() : null
+      return {
+        ...vehicle,
+        canToggleCharge: vehicleCanToggleCharge(
+          vehicle,
+          { state: 'off' },
+          vehicle.pluggedIn ? { state: 'on' } : { state: 'off' },
+        ),
+        chargeTimeToFullAt: at,
+        chargeTimeRemainingMinutes: remainingMinutes,
+      }
+    }),
     summary: {
-      producedKwh: 28.4,
-      usedKwh: 19.7,
-      exportedKwh: 8.1,
-      importedKwh: 1.2,
+      producedKwh: periods.day.producedKwh,
+      usedKwh: periods.day.usedKwh,
+      exportedKwh: periods.day.exportedKwh,
+      importedKwh: periods.day.importedKwh,
+      energyOffsetPercent: periods.day.energyOffsetPercent,
     },
+    periods,
     missing: { solar: false, wallConnector: false, model3: false, modelY: false },
+  }
+}
+
+function demoEnergyPeriods() {
+  return {
+    day: demoPeriodTotals(28.4, 19.7, 8.1, 1.2, 18.6, false, 1, 1, null),
+    month: demoPeriodTotals(812.4, 640.2, 210.5, 88.3, 412.8, false, 28, 28, null),
+    year: demoPeriodTotals(9840.2, 11220.6, 3011.4, 4390.8, 3910.2, false, 362, 362, null),
+    total: demoPeriodTotals(18420.6, 22108.4, 6122.3, 9810.1, 4821.6, false, 740, null, null),
+  }
+}
+
+function demoPeriodTotals(producedKwh, usedKwh, exportedKwh, importedKwh, wallKwh, partial, daysAvailable, daysExpected, note) {
+  return {
+    producedKwh,
+    usedKwh,
+    exportedKwh,
+    importedKwh,
+    wallKwh,
+    energyOffsetPercent: energyOffsetPercent(producedKwh, usedKwh),
+    coverage: {
+      partial,
+      daysAvailable,
+      daysExpected,
+      from: null,
+      to: null,
+      note,
+    },
   }
 }
 
@@ -554,8 +941,9 @@ async function loadLiveTeslaPayload() {
   const snapshot = await loadHaSnapshot()
   const byId = snapshot.byId
   const solar = readSolarPayload(byId)
-  const wallConnector = await readWallConnectorPayload(byId)
-  const vehicles = readVehiclePayloads(snapshot)
+  const wallConnector = await readWallConnectorPayload(snapshot)
+  const periods = await loadEnergyPeriods(byId, solar?.summary ?? null, wallConnector)
+  const vehicles = applyWallConnectorCharging(readVehiclePayloads(snapshot), wallConnector)
   const model3 = vehicles.find((vehicle) => vehicle.model === 'Model 3') || null
   const modelY = vehicles.find((vehicle) => vehicle.model === 'Model Y') || null
   const missing = {
@@ -585,6 +973,7 @@ async function loadLiveTeslaPayload() {
     wallConnector,
     vehicles,
     summary: solar?.summary ?? null,
+    periods,
     missing,
   }
 }
@@ -631,23 +1020,36 @@ function readSolarPayload(byId) {
     else gridState = 'idle'
   }
 
+  const producedKwh = energyKwh(produced)
+  const usedKwh = energyKwh(used)
+
   return {
     solar: {
       productionKw,
       homeUsageKw,
       gridFlowKw,
       gridState,
+      panelCount: 20,
+      capacityKw: 8.6,
     },
     summary: {
-      producedKwh: energyKwh(produced),
-      usedKwh: energyKwh(used),
+      producedKwh,
+      usedKwh,
       exportedKwh: energyKwh(exported),
       importedKwh: energyKwh(imported),
+      energyOffsetPercent: energyOffsetPercent(producedKwh, usedKwh),
     },
   }
 }
 
-async function readWallConnectorPayload(byId) {
+function energyOffsetPercent(producedKwh, usedKwh) {
+  if (producedKwh === null || usedKwh === null) return null
+  if (!Number.isFinite(producedKwh) || !Number.isFinite(usedKwh) || usedKwh === 0) return null
+  return (producedKwh / usedKwh) * 100
+}
+
+async function readWallConnectorPayload(snapshot) {
+  const byId = snapshot.byId
   const status = firstState(byId, [
     'sensor.garage_tesla_wall_connector_status',
     findEntityId(byId, (id, entity) => /wall_connector_status$/.test(id) || /wall connector status/i.test(friendlyName(entity))),
@@ -675,18 +1077,95 @@ async function readWallConnectorPayload(byId) {
 
   const lifetimeKwh = energyKwh(lifetime)
   const dailyKwh = lifetime ? await deriveDailyFromLifetime(lifetime.entity_id, lifetimeKwh) : null
-  const vehicleName = usableState(vehicle)
   const connectedOn = connected?.state === 'on'
+  const deliveredKw = powerKw(power)
+  const phase = wallConnectorPhaseReading(byId, deliveredKw)
 
   return {
     name: 'Garage Wall Connector',
     state: usableState(status) || (connectedOn ? 'connected' : connected ? 'not_connected' : null),
-    powerKw: powerKw(power),
-    vehicle: vehicleName && vehicleName !== 'unknown' ? vehicleName : connectedOn ? 'Vehicle connected' : null,
+    powerKw: deliveredKw,
+    vehicle: resolveWallConnectorVehicleName(usableState(vehicle), snapshot.devices, connectedOn),
+    connected: connectedOn,
     sessionKwh: energyKwh(session),
     dailyKwh,
     lifetimeKwh,
+    voltageV: phase.voltageV,
+    currentA: phase.currentA,
   }
+}
+
+function wallConnectorPhaseReading(byId, powerKw) {
+  const phases = ['a', 'b', 'c']
+    .map((phase) => ({
+      voltageV: numericState(byId[`sensor.garage_tesla_wall_connector_phase_${phase}_voltage`]),
+      currentA: numericState(byId[`sensor.garage_tesla_wall_connector_phase_${phase}_current`]),
+    }))
+    .filter((phase) => phase.voltageV !== null || phase.currentA !== null)
+
+  const carrying = phases.filter((phase) => typeof phase.currentA === 'number' && phase.currentA > 0.05)
+  let chosen = null
+  if (carrying.length === 1) {
+    chosen = carrying[0]
+  } else if (carrying.length > 1) {
+    chosen = carrying.reduce((best, phase) => {
+      const phaseKw = ((phase.voltageV ?? 0) * (phase.currentA ?? 0)) / 1000
+      const bestKw = ((best.voltageV ?? 0) * (best.currentA ?? 0)) / 1000
+      if (typeof powerKw !== 'number') return phaseKw > bestKw ? phase : best
+      return Math.abs(phaseKw - powerKw) < Math.abs(bestKw - powerKw) ? phase : best
+    })
+  } else if (phases.length > 0) {
+    chosen = phases.reduce((best, phase) => ((phase.voltageV ?? 0) > (best.voltageV ?? 0) ? phase : best))
+  }
+
+  return {
+    voltageV: chosen?.voltageV ?? numericState(byId['sensor.garage_tesla_wall_connector_grid_voltage']),
+    currentA: chosen?.currentA ?? numericState(byId['sensor.garage_tesla_wall_connector_vehicle_current']),
+  }
+}
+
+function resolveWallConnectorVehicleName(rawVehicle, devices, connectedOn) {
+  if (!rawVehicle || rawVehicle === 'unknown') return connectedOn ? 'Vehicle connected' : null
+  if (!looksLikeVin(rawVehicle)) return rawVehicle
+
+  const vin = rawVehicle.toUpperCase()
+  const match = (devices || []).find((device) => {
+    const serial = String(device.serial_number || '').toUpperCase()
+    const model = String(device.model || '')
+    return serial === vin && (model === 'Model 3' || model === 'Model Y')
+  })
+  const name = match ? String(match.name_by_user || match.name || '').trim() : ''
+  if (name) return name
+  return connectedOn ? 'Vehicle connected' : null
+}
+
+function looksLikeVin(value) {
+  return /^[A-HJ-NPR-Z0-9]{17}$/i.test(String(value || ''))
+}
+
+function wallConnectorIsCharging(wallConnector) {
+  if (!wallConnector) return false
+  const state = String(wallConnector.state || '').toLowerCase()
+  return state === 'charging' || (typeof wallConnector.powerKw === 'number' && wallConnector.powerKw > 0.05)
+}
+
+function applyWallConnectorCharging(vehicles, wallConnector) {
+  if (!wallConnectorIsCharging(wallConnector)) return vehicles
+  const connectedName = String(wallConnector.vehicle || '').trim()
+  if (!connectedName || connectedName === 'Vehicle connected' || looksLikeVin(connectedName)) return vehicles
+  return vehicles.map((vehicle) => {
+    if (vehicle.name !== connectedName) return vehicle
+    return {
+      ...vehicle,
+      chargingState: 'charging',
+      pluggedIn: true,
+      canToggleCharge:
+        vehicle.available !== false &&
+        vehicle.chargePercent !== null &&
+        vehicle.chargeLimitPercent !== null &&
+        vehicle.chargePercent < vehicle.chargeLimitPercent,
+    }
+  })
 }
 
 function readVehiclePayloads(snapshot) {
@@ -753,9 +1232,23 @@ function readVehicle(byId, device, prefix, model) {
   const location = byId[`device_tracker.${prefix}_location`]
   const climate = byId[`climate.${prefix}_climate`]
   const inside = byId[`sensor.${prefix}_inside_temperature`]
+  const wake = byId[`button.${prefix}_wake`]
+  const chargeSwitch = byId[`switch.${prefix}_charge`]
+  const chargeCable = byId[`binary_sensor.${prefix}_charge_cable`]
+  const frunk = byId[`cover.${prefix}_frunk`]
+  const trunk = byId[`cover.${prefix}_trunk`]
+  const lock = byId[`lock.${prefix}_lock`]
+  const homelink = byId[`button.${prefix}_homelink`]
+  const timeToFull = byId[`sensor.${prefix}_time_to_full_charge`]
+  const chargeTime = readChargeTime(timeToFull)
   const available = [battery, range, charging, location].some((entity) => usableState(entity))
+  const canWake = Boolean(wake) && wake.state !== 'unavailable'
   const climateState = usableState(climate)
   const climateOn = climateState === null ? null : climateState !== 'off'
+  const canControlClimate = Boolean(climate) && climate.state !== 'unavailable'
+  const chargeLimitMin = Number(chargeLimit?.attributes?.min)
+  const chargeLimitMax = Number(chargeLimit?.attributes?.max)
+  const chargeLimitStep = Number(chargeLimit?.attributes?.step)
   const insideTempF =
     temperatureF(inside) ??
     (typeof climate?.attributes?.current_temperature === 'number'
@@ -770,11 +1263,334 @@ function readVehicle(byId, device, prefix, model) {
     rangeMiles: distanceMiles(range),
     chargingState: usableState(charging),
     chargeLimitPercent: percentOrNull(chargeLimit),
+    chargeLimitMin: Number.isFinite(chargeLimitMin) ? chargeLimitMin : 50,
+    chargeLimitMax: Number.isFinite(chargeLimitMax) ? chargeLimitMax : 100,
+    chargeLimitStep: Number.isFinite(chargeLimitStep) ? chargeLimitStep : 1,
     location: formatLocation(usableState(location)),
     climateOn,
     insideTempF,
     available,
+    canWake,
+    canControlClimate,
+    pluggedIn: vehiclePluggedIn({ chargingState: usableState(charging) }, chargeCable),
+    canToggleCharge: vehicleCanToggleCharge(
+      {
+        available,
+        chargingState: usableState(charging),
+        chargePercent: percentOrNull(battery),
+        chargeLimitPercent: percentOrNull(chargeLimit),
+      },
+      chargeSwitch,
+      chargeCable,
+    ),
+    frunkState: usableState(frunk),
+    trunkState: usableState(trunk),
+    lockState: usableState(lock),
+    canOpenFrunk: Boolean(frunk) && frunk.state !== 'unavailable',
+    canControlTrunk: Boolean(trunk) && trunk.state !== 'unavailable',
+    canControlLock: Boolean(lock) && lock.state !== 'unavailable',
+    canHomelink: Boolean(homelink) && homelink.state !== 'unavailable',
+    chargeTimeToFullAt: chargeTime.at,
+    chargeTimeRemainingMinutes: chargeTime.remainingMinutes,
   }
+}
+
+function readChargeTime(entity) {
+  const state = usableState(entity)
+  if (!state) return { at: null, remainingMinutes: null }
+  const at = Date.parse(state)
+  if (!Number.isFinite(at) || at <= Date.now()) return { at: null, remainingMinutes: null }
+  return {
+    at: new Date(at).toISOString(),
+    remainingMinutes: Math.max(1, Math.round((at - Date.now()) / 60_000)),
+  }
+}
+
+const ENERGY_TIME_ZONE = 'America/Los_Angeles'
+const ENERGY_HISTORY_TTL_MS = 60_000
+const ENERGY_HISTORY_LOOKBACK_DAYS = [5, 4, 3, 2, 1]
+let energyHistoryCache = { at: 0, key: '', history: [] }
+
+async function loadEnergyPeriods(byId, daySummary, wallConnector) {
+  const produced = firstState(byId, [
+    'sensor.summit_station_solar_generated',
+    findEntityId(byId, (id) => /solar_generated$/.test(id)),
+  ])
+  const used = firstState(byId, [
+    'sensor.summit_station_home_usage',
+    findEntityId(byId, (id) => /home_usage$/.test(id) || /load_energy$/.test(id)),
+  ])
+  const exported = firstState(byId, [
+    'sensor.summit_station_grid_exported',
+    findEntityId(byId, (id) => /grid_exported$/.test(id)),
+  ])
+  const imported = firstState(byId, [
+    'sensor.summit_station_grid_imported',
+    findEntityId(byId, (id) => /grid_imported$/.test(id)),
+  ])
+  const wall = firstState(byId, [
+    'sensor.garage_tesla_wall_connector_energy',
+    findEntityId(byId, (id, entity) => /wall_connector_energy$/.test(id) && /lifetime/i.test(friendlyName(entity))),
+  ])
+
+  const entityIds = [produced, used, exported, imported, wall]
+    .map((entity) => entity?.entity_id)
+    .filter(Boolean)
+  const history = entityIds.length ? await loadEnergyHistory(entityIds) : []
+  const seriesById = historySeriesById(history)
+  const todayStamp = zonedDateStamp(new Date(), ENERGY_TIME_ZONE)
+  const producedDays = dailyResetTotals(seriesById[produced?.entity_id] || [], todayStamp, energyKwh(produced))
+  const usedDays = dailyResetTotals(seriesById[used?.entity_id] || [], todayStamp, energyKwh(used))
+  const exportedDays = dailyResetTotals(seriesById[exported?.entity_id] || [], todayStamp, energyKwh(exported))
+  const importedDays = dailyResetTotals(seriesById[imported?.entity_id] || [], todayStamp, energyKwh(imported))
+  const wallPoints = seriesById[wall?.entity_id] || []
+  const recordedDays = uniqueSortedDays([
+    ...producedDays.days,
+    ...usedDays.days,
+    ...exportedDays.days,
+    ...importedDays.days,
+  ])
+
+  return {
+    day: buildPeriodTotals({
+      period: 'day',
+      todayStamp,
+      recordedDays,
+      producedDays,
+      usedDays,
+      exportedDays,
+      importedDays,
+      wallKwh: wallConnector?.dailyKwh ?? null,
+      daySummary,
+    }),
+    month: buildPeriodTotals({
+      period: 'month',
+      todayStamp,
+      recordedDays,
+      producedDays,
+      usedDays,
+      exportedDays,
+      importedDays,
+      wallKwh: wallPeriodKwh(wallPoints, wallConnector?.lifetimeKwh ?? null, monthStartStamp(todayStamp), false),
+    }),
+    year: buildPeriodTotals({
+      period: 'year',
+      todayStamp,
+      recordedDays,
+      producedDays,
+      usedDays,
+      exportedDays,
+      importedDays,
+      wallKwh: wallPeriodKwh(wallPoints, wallConnector?.lifetimeKwh ?? null, yearStartStamp(todayStamp), false),
+    }),
+    total: buildPeriodTotals({
+      period: 'total',
+      todayStamp,
+      recordedDays,
+      producedDays,
+      usedDays,
+      exportedDays,
+      importedDays,
+      wallKwh: wallConnector?.lifetimeKwh ?? null,
+    }),
+  }
+}
+
+function buildPeriodTotals({
+  period,
+  todayStamp,
+  recordedDays,
+  producedDays,
+  usedDays,
+  exportedDays,
+  importedDays,
+  wallKwh,
+  daySummary,
+}) {
+  const producedKwh = period === 'day' ? (daySummary?.producedKwh ?? producedDays.today) : sumPeriodDays(producedDays.byDay, period, todayStamp)
+  const usedKwh = period === 'day' ? (daySummary?.usedKwh ?? usedDays.today) : sumPeriodDays(usedDays.byDay, period, todayStamp)
+  const exportedKwh = period === 'day' ? (daySummary?.exportedKwh ?? exportedDays.today) : sumPeriodDays(exportedDays.byDay, period, todayStamp)
+  const importedKwh = period === 'day' ? (daySummary?.importedKwh ?? importedDays.today) : sumPeriodDays(importedDays.byDay, period, todayStamp)
+  const coverage = periodCoverage(period, recordedDays, todayStamp, wallKwh)
+  return {
+    producedKwh,
+    usedKwh,
+    exportedKwh,
+    importedKwh,
+    wallKwh,
+    energyOffsetPercent: energyOffsetPercent(producedKwh, usedKwh),
+    coverage,
+  }
+}
+
+function periodCoverage(period, recordedDays, todayStamp, wallKwh) {
+  const days = recordedDays.filter((day) => dayInPeriod(day, period, todayStamp))
+  const daysAvailable = days.length
+  const daysExpected = expectedPeriodDays(period, todayStamp)
+  const from = days[0] || null
+  const to = days.at(-1) || null
+  const partial =
+    period === 'day'
+      ? daysAvailable === 0 && wallKwh === null
+      : period === 'total'
+        ? daysAvailable > 0
+        : daysExpected === null
+          ? daysAvailable === 0
+          : daysAvailable < daysExpected
+  let note = null
+  if (period === 'total' && from && to) {
+    note = `Inverter totals use recorded history from ${from} to ${to} (${daysAvailable} day${daysAvailable === 1 ? '' : 's'}). Wall connector total uses the lifetime energy sensor.`
+  } else if (partial && from && to) {
+    const expectedText = daysExpected === null ? 'the full recorded lifetime' : `${daysExpected} days`
+    note = `History is limited: showing ${daysAvailable} recorded day${daysAvailable === 1 ? '' : 's'} (${from} to ${to}) of ${expectedText}.`
+  } else if (partial) {
+    note = 'History is limited: no recorded daily totals are available for this period.'
+  }
+  return { partial, daysAvailable, daysExpected, from, to, note }
+}
+
+function expectedPeriodDays(period, todayStamp) {
+  if (period === 'day') return 1
+  if (period === 'month') return Number(todayStamp.slice(8, 10))
+  if (period === 'year') return dayOfYear(todayStamp)
+  return null
+}
+
+function dailyResetTotals(points, todayStamp, currentValue) {
+  const byDay = {}
+  for (const point of points) {
+    if (point.value === null) continue
+    byDay[point.day] = point.value
+  }
+  if (currentValue !== null) byDay[todayStamp] = currentValue
+  return {
+    byDay,
+    days: Object.keys(byDay).sort(),
+    today: byDay[todayStamp] ?? null,
+  }
+}
+
+function sumPeriodDays(byDay, period, todayStamp) {
+  let sum = 0
+  let count = 0
+  for (const [day, value] of Object.entries(byDay)) {
+    if (!dayInPeriod(day, period, todayStamp) || !Number.isFinite(value)) continue
+    sum += value
+    count += 1
+  }
+  return count > 0 ? sum : null
+}
+
+function dayInPeriod(day, period, todayStamp) {
+  if (period === 'day') return day === todayStamp
+  if (period === 'month') return day.slice(0, 7) === todayStamp.slice(0, 7)
+  if (period === 'year') return day.slice(0, 4) === todayStamp.slice(0, 4)
+  return true
+}
+
+function wallPeriodKwh(points, lifetimeKwh, startStamp, completeIfLifetime) {
+  if (completeIfLifetime && lifetimeKwh !== null) return lifetimeKwh
+  if (lifetimeKwh === null) return null
+  const startMs = zonedStartMs(startStamp, ENERGY_TIME_ZONE)
+  let baseline = null
+  let firstAfter = null
+  for (const point of points) {
+    if (point.value === null) continue
+    if (point.t <= startMs) baseline = point.value
+    else if (firstAfter === null) firstAfter = point.value
+  }
+  const startValue = baseline ?? firstAfter
+  if (startValue === null) return null
+  const delta = lifetimeKwh - startValue
+  return delta >= 0 ? delta : null
+}
+
+async function loadEnergyHistory(entityIds) {
+  const key = entityIds.slice().sort().join(',')
+  if (energyHistoryCache.key === key && Date.now() - energyHistoryCache.at < ENERGY_HISTORY_TTL_MS) {
+    return energyHistoryCache.history
+  }
+
+  const end = new Date()
+  for (const days of ENERGY_HISTORY_LOOKBACK_DAYS) {
+    const start = new Date(end.getTime() - days * 24 * 60 * 60 * 1000)
+    const path =
+      `/api/history/period/${encodeURIComponent(start.toISOString())}` +
+      `?filter_entity_id=${entityIds.map((entityId) => encodeURIComponent(entityId)).join(',')}` +
+      `&end_time=${encodeURIComponent(end.toISOString())}` +
+      `&minimal_response&no_attributes`
+    try {
+      const history = await haGetJson(path, 20000)
+      if (Array.isArray(history) && history.some((series) => Array.isArray(series) && series.length > 0)) {
+        energyHistoryCache = { at: Date.now(), key, history }
+        return history
+      }
+    } catch {
+      // Try a shorter window when Home Assistant rejects or times out a lookback.
+    }
+  }
+
+  energyHistoryCache = { at: Date.now(), key, history: [] }
+  return []
+}
+
+function historySeriesById(history) {
+  const byId = {}
+  if (!Array.isArray(history)) return byId
+  for (const series of history) {
+    if (!Array.isArray(series) || series.length === 0) continue
+    const entityId = series.find((point) => point?.entity_id)?.entity_id
+    if (!entityId) continue
+    byId[entityId] = series
+      .map((point) => {
+        const stamp = Date.parse(point.last_changed || point.last_updated || '')
+        return {
+          t: stamp,
+          day: Number.isFinite(stamp) ? zonedDateStamp(new Date(stamp), ENERGY_TIME_ZONE) : null,
+          value: energyKwh(point),
+        }
+      })
+      .filter((point) => point.day && Number.isFinite(point.t))
+  }
+  return byId
+}
+
+function uniqueSortedDays(days) {
+  return [...new Set(days.filter(Boolean))].sort()
+}
+
+function monthStartStamp(todayStamp) {
+  return `${todayStamp.slice(0, 7)}-01`
+}
+
+function yearStartStamp(todayStamp) {
+  return `${todayStamp.slice(0, 4)}-01-01`
+}
+
+function dayOfYear(stamp) {
+  const [year, month, day] = stamp.split('-').map(Number)
+  const start = Date.UTC(year, 0, 1)
+  const current = Date.UTC(year, month - 1, day)
+  return Math.round((current - start) / 86_400_000) + 1
+}
+
+function zonedDateStamp(date, timeZone) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(date)
+}
+
+function zonedStartMs(stamp, timeZone) {
+  const utcGuess = Date.parse(`${stamp}T00:00:00Z`)
+  const shown = zonedDateStamp(new Date(utcGuess), timeZone)
+  const shownHour = Number(
+    new Intl.DateTimeFormat('en-US', { timeZone, hour: '2-digit', hourCycle: 'h23' }).format(new Date(utcGuess)),
+  )
+  const dayDelta = shown === stamp ? 0 : shown > stamp ? -1 : 1
+  return utcGuess + dayDelta * 86_400_000 - shownHour * 3_600_000
 }
 
 async function deriveDailyFromLifetime(entityId, lifetimeKwh) {
@@ -1891,10 +2707,10 @@ function parseEntityList(value) {
     .filter((item) => ENTITY_ID_RE.test(item))
 }
 
-async function haGetJson(path) {
+async function haGetJson(path, timeoutMs = 8000) {
   const response = await fetch(`${HA_URL}${path}`, {
     headers: haHeaders(),
-    signal: AbortSignal.timeout(8000),
+    signal: AbortSignal.timeout(timeoutMs),
   })
   if (response.status === 404) return null
   if (!response.ok) {
