@@ -1,16 +1,19 @@
 import type { ReactNode } from 'react'
+import type { ClimatePayload } from '../lib/climate'
 import {
-  agendaAfter,
   formatCondition,
   formatDayLabel,
-  formatEventTime,
+  formatEventWhen,
   formatHourLabel,
   formatSunTime,
-  nextEvent,
+  hourlyWithSunEvents,
+  upcomingEvents,
   type CalendarEvent,
   type DailyPayload,
+  type ForecastPoint,
 } from '../lib/daily'
 import { formatTemperatureF } from '../lib/weather'
+import { EcobeeWidget } from './EcobeeWidget'
 import {
   CalendarIcon,
   ClockIcon,
@@ -20,49 +23,93 @@ import {
   SunsetIcon,
   WindIcon,
 } from './Icons'
-import { WeatherIcon, weatherChipTone, weatherTone } from './WeatherIcon'
+import {
+  previewWeatherCondition,
+  WeatherIcon,
+  weatherCardClass,
+  weatherCardMood,
+  weatherChipTone,
+  weatherTone,
+} from './WeatherIcon'
 
 type DailySectionProps = {
   data: DailyPayload | null
   error: string | null
   loading: boolean
+  climate: ClimatePayload | null
+  climateError: string | null
+  climateLoading: boolean
+  climateBusy: boolean
+  onClimateNudge: (direction: -1 | 1) => void
+  onClimatePreset: (preset: string) => void
+  onClimateHvacMode: (hvacMode: string) => void
+  onClimateFanMode: (fanMode: string) => void
 }
 
-export function DailySection({ data, error, loading }: DailySectionProps) {
+export function DailySection({
+  data,
+  error,
+  loading,
+  climate,
+  climateError,
+  climateLoading,
+  climateBusy,
+  onClimateNudge,
+  onClimatePreset,
+  onClimateHvacMode,
+  onClimateFanMode,
+}: DailySectionProps) {
   return (
     <section className="flex min-h-0 min-w-0 flex-col gap-2" aria-label="Daily">
       {loading ? <p className="text-sm text-slate-400">Loading daily conditions…</p> : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
 
-      {data ? (
-        <div className="grid min-w-0 items-stretch gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
-          <WeatherForecastPanel data={data} />
-          <CalendarPanel data={data} />
-        </div>
-      ) : null}
+      <div className="grid min-w-0 items-stretch gap-2 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.18fr)_minmax(240px,0.9fr)]">
+        {data ? <CalendarPanel data={data} /> : <article className="dash-card min-h-[12rem] p-3" />}
+        {data ? <WeatherForecastPanel data={data} /> : <article className="dash-card min-h-[12rem] p-3" />}
+        <EcobeeWidget
+          data={climate}
+          error={climateError}
+          loading={climateLoading}
+          busy={climateBusy}
+          onNudge={onClimateNudge}
+          onPreset={onClimatePreset}
+          onHvacMode={onClimateHvacMode}
+          onFanMode={onClimateFanMode}
+        />
+      </div>
     </section>
   )
 }
 
 function WeatherForecastPanel({ data }: { data: DailyPayload }) {
   const { weather, sun } = data
-  const tone = weatherTone(weather.current.condition)
+  const preview = previewWeatherCondition(new URLSearchParams(window.location.search).get('weather'))
+  const condition = preview ?? weather.current.condition
+  const tone = weatherTone(condition)
+  const mood = weatherCardMood(condition)
+  const hourlyItems = hourlyWithSunEvents(weather.hourly, sun.sunrise, sun.sunset)
 
   return (
-    <article className="dash-card flex h-full min-w-0 flex-col p-3">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <article
+      className={`dash-card flex h-full min-w-0 flex-col p-3 ${weatherCardClass(condition)}`}
+      aria-label="Weather"
+      data-weather={mood}
+      data-condition={condition}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="flex items-center gap-3">
-          <IconChip tone={weatherChipTone(weather.current.condition)} size="lg">
-            <WeatherIcon condition={weather.current.condition} className={`h-6 w-6 ${tone}`} />
+          <IconChip tone={weatherChipTone(condition)} size="lg">
+            <WeatherIcon condition={condition} className={`h-6 w-6 ${tone}`} />
           </IconChip>
           <div>
             <p className="text-2xl font-semibold tracking-tight text-slate-50 tabular-nums lg:text-3xl">
               {formatTemperatureF(weather.current.temperatureF)}
             </p>
-            <p className={`text-xs font-medium ${tone}`}>{formatCondition(weather.current.condition)}</p>
+            <p className={`text-xs font-medium ${tone}`}>{formatCondition(condition)}</p>
           </div>
         </div>
-        <dl className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+        <dl className="grid grid-cols-2 gap-1.5">
           <Metric
             icon={<HumidityIcon className="h-3.5 w-3.5" />}
             tone="cyan"
@@ -75,8 +122,6 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
             label="Wind"
             value={weather.current.windSpeedMph === null ? '—' : `${Math.round(weather.current.windSpeedMph)} mph`}
           />
-          <Metric icon={<SunriseIcon className="h-3.5 w-3.5" />} tone="amber" label="Sunrise" value={formatSunTime(sun.sunrise)} />
-          <Metric icon={<SunsetIcon className="h-3.5 w-3.5" />} tone="orange" label="Sunset" value={formatSunTime(sun.sunset)} />
         </dl>
       </div>
       {weather.demo ? (
@@ -86,21 +131,16 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
       )}
 
       <div className="hourly-scroll mt-2 flex max-w-full gap-1.5 overflow-x-auto pb-1">
-        {weather.hourly.length === 0 ? (
+        {hourlyItems.length === 0 ? (
           <p className="text-sm text-slate-400">Hourly forecast unavailable</p>
         ) : (
-          weather.hourly.map((hour) => (
-            <div
-              key={hour.datetime ?? hour.condition}
-              className="dash-tile flex min-w-[3.4rem] flex-col items-center gap-0.5 px-1.5 py-1"
-            >
-              <span className="text-[10px] text-slate-400">{formatHourLabel(hour.datetime)}</span>
-              <WeatherIcon condition={hour.condition} className={`h-4 w-4 ${weatherTone(hour.condition)}`} />
-              <span className="text-xs font-medium text-slate-100 tabular-nums">
-                {formatTemperatureF(hour.temperatureF)}
-              </span>
-            </div>
-          ))
+          hourlyItems.map((item) =>
+            item.kind === 'hour' ? (
+              <HourlyForecastTile key={item.hour.datetime ?? item.hour.condition} hour={item.hour} />
+            ) : (
+              <SunEventTile key={`${item.kind}-${item.at}`} kind={item.kind} at={item.at} />
+            ),
+          )
         )}
       </div>
 
@@ -109,15 +149,21 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
           <li className="py-1.5 text-sm text-slate-400">Daily forecast unavailable</li>
         ) : (
           weather.daily.map((day, index) => (
-            <li key={day.datetime ?? index} className="flex items-center justify-between gap-3 py-px leading-5">
-              <span className="w-12 text-xs text-slate-300 lg:text-sm">{formatDayLabel(day.datetime, index)}</span>
-              <span className={`flex min-w-0 flex-1 items-center gap-2 ${weatherTone(day.condition)}`}>
+            <li
+              key={day.datetime ?? index}
+              className="grid grid-cols-[2.75rem_minmax(5.75rem,auto)_auto_minmax(2.4rem,auto)] items-center justify-start gap-x-3 py-px leading-5"
+            >
+              <span className="text-xs text-slate-300">{formatDayLabel(day.datetime, index)}</span>
+              <span className={`flex min-w-0 items-center gap-1.5 ${weatherTone(day.condition)}`}>
                 <WeatherIcon condition={day.condition} className="h-3.5 w-3.5 shrink-0" />
-                <span className="truncate text-xs text-slate-300 lg:text-sm">{formatCondition(day.condition)}</span>
+                <span className="truncate text-xs text-slate-300">{formatCondition(day.condition)}</span>
               </span>
-              <span className="shrink-0 text-xs tabular-nums text-slate-100 lg:text-sm">
+              <span className="text-xs tabular-nums text-slate-100">
                 {formatTemperatureF(day.temperatureF)}
                 <span className="text-slate-500"> / {formatTemperatureF(day.templowF)}</span>
+              </span>
+              <span className="text-xs text-sky-300 tabular-nums">
+                {formatRainAmount(day)}
               </span>
             </li>
           ))
@@ -128,10 +174,9 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
 }
 
 function CalendarPanel({ data }: { data: DailyPayload }) {
-  const highlight = nextEvent(data.calendar.events)
-  const agenda = agendaAfter(data.calendar.events, highlight)
-  const empty = data.calendar.events.length === 0
-  const doneForToday = !empty && !highlight && agenda.length === 0
+  const upcoming = upcomingEvents(data.calendar.events, 3)
+  const [highlight, ...rest] = upcoming
+  const empty = upcoming.length === 0
 
   return (
     <article className="dash-card flex h-full min-w-0 flex-col p-3">
@@ -140,7 +185,7 @@ function CalendarPanel({ data }: { data: DailyPayload }) {
           <IconChip tone="violet" size="sm">
             <CalendarIcon className="h-3.5 w-3.5" />
           </IconChip>
-          <h3 className="text-[11px] font-semibold tracking-[0.18em] text-violet-300 uppercase">Today</h3>
+          <h3 className="text-[11px] font-semibold tracking-[0.18em] text-violet-300 uppercase">Upcoming Events</h3>
         </div>
         {data.calendar.demo ? (
           <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[11px] font-medium tracking-wide text-amber-300">
@@ -151,24 +196,17 @@ function CalendarPanel({ data }: { data: DailyPayload }) {
 
       {empty ? (
         <div className="mt-3 flex flex-col items-start justify-center rounded-xl border border-dashed border-emerald-400/20 bg-emerald-400/8 px-3 py-4">
-          <p className="text-sm font-medium text-slate-100">No events left today</p>
-          <p className="mt-1 text-xs text-emerald-200/80">The rest of the day is clear.</p>
+          <p className="text-sm font-medium text-slate-100">No upcoming events</p>
+          <p className="mt-1 text-xs text-emerald-200/80">Nothing is scheduled in the next few weeks.</p>
         </div>
       ) : (
         <>
           {highlight ? <NextEventCard event={highlight} /> : null}
-          {doneForToday ? (
-            <p className="mt-2 text-xs text-emerald-200/80">No events left today. Earlier events are listed below.</p>
-          ) : null}
-          <div className="mt-2">
-            <h4 className="text-[11px] font-semibold tracking-[0.16em] text-slate-400 uppercase">
-              {doneForToday ? 'Today’s events' : 'Rest of the day'}
-            </h4>
-            {(doneForToday ? data.calendar.events : agenda).length === 0 ? (
-              <p className="mt-2 text-xs text-slate-400">Nothing else scheduled after this.</p>
-            ) : (
+          {rest.length > 0 ? (
+            <div className="mt-2">
+              <h4 className="text-[11px] font-semibold tracking-[0.16em] text-slate-400 uppercase">Next events</h4>
               <ul className="mt-2 space-y-1.5">
-                {(doneForToday ? data.calendar.events : agenda).map((event) => (
+                {rest.map((event) => (
                   <li
                     key={event.id}
                     className="dash-tile flex items-start justify-between gap-3 px-2.5 py-1.5"
@@ -180,14 +218,16 @@ function CalendarPanel({ data }: { data: DailyPayload }) {
                         <p className="truncate text-xs text-slate-500">{event.location || event.calendar}</p>
                       </div>
                     </div>
-                    <span className="shrink-0 text-xs font-medium text-amber-300 tabular-nums">
-                      {formatEventTime(event)}
+                    <span className="shrink-0 text-right text-xs font-medium text-amber-300 tabular-nums">
+                      {formatEventWhen(event)}
                     </span>
                   </li>
                 ))}
               </ul>
-            )}
-          </div>
+            </div>
+          ) : (
+            <p className="mt-2 text-xs text-slate-400">Nothing else scheduled after this.</p>
+          )}
         </>
       )}
 
@@ -206,10 +246,54 @@ function NextEventCard({ event }: { event: CalendarEvent }) {
         Next event
       </p>
       <p className="mt-0.5 text-base font-semibold text-slate-50">{event.summary}</p>
-      <p className="text-xs text-amber-200/90 tabular-nums">{formatEventTime(event)}</p>
-      <p className="text-xs text-slate-400">{event.location || event.calendar}</p>
+      <p className="text-xs text-amber-200/90 tabular-nums">{formatEventWhen(event)}</p>
+      <p className="truncate text-xs text-slate-400">{event.location || event.calendar}</p>
     </div>
   )
+}
+
+function HourlyForecastTile({ hour }: { hour: ForecastPoint }) {
+  return (
+    <div className="dash-tile flex min-w-[3.6rem] flex-col items-center gap-0.5 px-1.5 py-1">
+      <span className="text-[10px] text-slate-400">{formatHourLabel(hour.datetime)}</span>
+      <WeatherIcon condition={hour.condition} className={`h-4 w-4 ${weatherTone(hour.condition)}`} />
+      <span className="text-xs font-medium text-slate-100 tabular-nums">
+        {formatTemperatureF(hour.temperatureF)}
+      </span>
+      <span className="text-[10px] text-sky-300 tabular-nums">{formatRainAmount(hour)}</span>
+    </div>
+  )
+}
+
+function SunEventTile({ kind, at }: { kind: 'sunrise' | 'sunset'; at: string }) {
+  const sunrise = kind === 'sunrise'
+  return (
+    <div
+      className={`dash-tile flex min-w-[3.8rem] flex-col items-center gap-0.5 px-1.5 py-1 ${
+        sunrise ? 'text-amber-300' : 'text-orange-300'
+      }`}
+    >
+      <span className="text-[10px] tabular-nums">{formatSunTime(at)}</span>
+      {sunrise ? <SunriseIcon className="h-4 w-4" /> : <SunsetIcon className="h-4 w-4" />}
+      <span className="text-[10px] font-medium">{sunrise ? 'Sunrise' : 'Sunset'}</span>
+    </div>
+  )
+}
+
+function formatRainAmount(point: { precipitationProbability: number | null; precipitation: number | null; precipitationUnit: string | null }): string {
+  if (point.precipitationProbability !== null && Number.isFinite(point.precipitationProbability)) {
+    return `${Math.round(point.precipitationProbability)}%`
+  }
+  if (point.precipitation !== null && Number.isFinite(point.precipitation)) {
+    const unit = point.precipitationUnit?.trim() || 'in'
+    return `${formatPrecipAmount(point.precipitation)} ${unit}`
+  }
+  return '—'
+}
+
+function formatPrecipAmount(value: number): string {
+  if (Number.isInteger(value)) return String(value)
+  return String(Number(value.toFixed(2)))
 }
 
 function Metric({
@@ -230,12 +314,12 @@ function Metric({
     slate: 'text-slate-300',
   }
   return (
-    <div className="dash-tile min-w-[4.4rem] px-2 py-1.5">
+    <div className="dash-tile min-w-[4.2rem] px-2 py-1.5">
       <dt className={`flex items-center gap-1 text-[10px] tracking-wide uppercase ${colors[tone]}`}>
         {icon}
         {label}
       </dt>
-      <dd className="mt-0.5 text-xs font-semibold text-slate-50 tabular-nums lg:text-sm">{value}</dd>
+      <dd className="mt-0.5 text-xs font-semibold text-slate-50 tabular-nums">{value}</dd>
     </div>
   )
 }

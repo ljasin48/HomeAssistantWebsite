@@ -22,6 +22,10 @@ const TTS_MAX_BYTES = 5 * 1024 * 1024
 const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/i
 const ttsClips = new Map()
 const PREFERRED_WEATHER_ENTITY = 'weather.forecast_home'
+const PREFERRED_CLIMATE_ENTITY = 'climate.living_room_thermostat'
+const CLIMATE_TEMP_SENSOR = 'sensor.living_room_thermostat_temperature'
+const CLIMATE_HUMIDITY_SENSOR = 'sensor.living_room_thermostat_humidity'
+const CLIMATE_OCCUPANCY_SENSOR = 'binary_sensor.living_room_thermostat_occupancy'
 const CONFIGURED_CALENDARS = parseEntityList(process.env.HA_CALENDAR_ENTITIES)
 const ICLOUD_SETUP_HINT =
   'Add iCloud calendars in Home Assistant with the Apple iCloud integration, or CalDAV at https://caldav.icloud.com/. Calendar entities then appear automatically. Optional: set HA_CALENDAR_ENTITIES to pin specific calendar.* ids.'
@@ -51,6 +55,38 @@ const DEMO_ROOMS = [
   { id: 'garage', name: 'Garage', x: 70, y: 50, w: 26, h: 30 },
   { id: 'porch', name: 'Porch', x: 4, y: 82, w: 92, h: 14 },
 ]
+
+const DEMO_CLIMATE = {
+  entityId: 'climate.living_room_thermostat',
+  name: 'Thermostat',
+  hvacMode: 'heat',
+  hvacAction: 'idle',
+  currentTemperatureF: 68.5,
+  targetTemperatureF: 70,
+  targetTempLowF: null,
+  targetTempHighF: null,
+  humidity: 48,
+  presetMode: 'home',
+  presetModes: ['away', 'Work', 'sleep', 'Efficient', 'home', 'away_indefinitely'],
+  hvacModes: ['heat_cool', 'heat', 'cool', 'off'],
+  fanMode: 'auto',
+  fanModes: ['auto', 'on'],
+  fanRunning: false,
+  equipmentRunning: '',
+  climateMode: 'Home',
+  occupied: true,
+  minTemp: 45,
+  maxTemp: 95,
+  step: 1,
+  scheduleAvailable: true,
+  scheduleNote: null,
+  schedule: [
+    { start: '12:00 AM', climate: 'Sleep', heatF: 65 },
+    { start: '7:00 AM', climate: 'Efficient', heatF: 68 },
+    { start: '8:00 AM', climate: 'Home', heatF: 70 },
+    { start: '10:30 PM', climate: 'Sleep', heatF: 65 },
+  ],
+}
 
 const DEMO_DEVICES = [
   { id: 'light.living_room', name: 'Living Room Lights', kind: 'light', room: 'living', state: 'on', brightness: 80, supportsBrightness: true, x: 22, y: 24 },
@@ -165,6 +201,70 @@ app.post('/api/devices/:deviceId/brightness', async (req, res) => {
     res.json(payload)
   } catch {
     res.status(502).json({ error: 'Unable to set brightness' })
+  }
+})
+
+app.get('/api/climate', async (_req, res) => {
+  try {
+    res.json(await loadClimatePayload())
+  } catch {
+    res.status(502).json({ error: 'Unable to load thermostat' })
+  }
+})
+
+app.post('/api/climate/temperature', async (req, res) => {
+  const temperature = Number(req.body?.temperature)
+  try {
+    const payload = await setClimateTemperature(temperature)
+    if (!payload) {
+      res.status(400).json({ error: 'Invalid thermostat temperature' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to set thermostat temperature' })
+  }
+})
+
+app.post('/api/climate/preset', async (req, res) => {
+  const preset = String(req.body?.preset || req.body?.preset_mode || '')
+  try {
+    const payload = await setClimatePreset(preset)
+    if (!payload) {
+      res.status(400).json({ error: 'Invalid thermostat comfort setting' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to set thermostat comfort setting' })
+  }
+})
+
+app.post('/api/climate/hvac', async (req, res) => {
+  const hvacMode = String(req.body?.hvac_mode || req.body?.mode || '')
+  try {
+    const payload = await setClimateHvacMode(hvacMode)
+    if (!payload) {
+      res.status(400).json({ error: 'Invalid thermostat mode' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to set thermostat mode' })
+  }
+})
+
+app.post('/api/climate/fan', async (req, res) => {
+  const fanMode = String(req.body?.fan_mode || req.body?.fan || '')
+  try {
+    const payload = await setClimateFanMode(fanMode)
+    if (!payload) {
+      res.status(400).json({ error: 'Invalid thermostat fan mode' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to set thermostat fan mode' })
   }
 })
 
@@ -1043,6 +1143,306 @@ async function waitForDeviceState(deviceId, expectedState) {
   }
 }
 
+async function loadClimatePayload() {
+  if (DEMO_MODE) return demoClimatePayload()
+
+  const entity = await discoverClimateEntity()
+  if (!entity) {
+    return {
+      ...demoClimatePayload(),
+      demo: false,
+      available: false,
+      entityId: null,
+    }
+  }
+
+  const [temperature, humidity, occupancy, schedule] = await Promise.all([
+    haGetJson(`/api/states/${encodeURIComponent(CLIMATE_TEMP_SENSOR)}`).catch(() => null),
+    haGetJson(`/api/states/${encodeURIComponent(CLIMATE_HUMIDITY_SENSOR)}`).catch(() => null),
+    haGetJson(`/api/states/${encodeURIComponent(CLIMATE_OCCUPANCY_SENSOR)}`).catch(() => null),
+    loadClimateSchedule(entity),
+  ])
+
+  return climateFromEntity(entity, { temperature, humidity, occupancy, schedule, demo: false })
+}
+
+async function discoverClimateEntity() {
+  const preferred = await haGetJson(`/api/states/${encodeURIComponent(PREFERRED_CLIMATE_ENTITY)}`)
+  if (preferred?.entity_id && isHomeThermostat(preferred)) return preferred
+
+  const states = await haGetJson('/api/states')
+  if (!Array.isArray(states)) return null
+  return states.find((entity) => isHomeThermostat(entity)) || null
+}
+
+function isHomeThermostat(entity) {
+  const entityId = String(entity?.entity_id || '')
+  if (!entityId.startsWith('climate.') || !ENTITY_ID_RE.test(entityId)) return false
+  const haystack = `${entityId} ${friendlyName(entity)}`.toLowerCase()
+  if (haystack.includes('fireplace') || haystack.includes('tesla') || haystack.includes('model_3') || haystack.includes('model_y')) {
+    return false
+  }
+  return entityId === PREFERRED_CLIMATE_ENTITY || haystack.includes('thermostat') || haystack.includes('ecobee')
+}
+
+function climateFromEntity(entity, extras) {
+  const unit = String(entity.attributes?.temperature_unit || '°F')
+  const currentFromClimate = toFahrenheitOrNull(entity.attributes?.current_temperature, unit)
+  const currentFromSensor = extras.temperature ? temperatureF(extras.temperature) : null
+  const humidityFromClimate = numberOrNull(entity.attributes?.current_humidity)
+  const humidityFromSensor = extras.humidity ? numericState(extras.humidity) : null
+  const occupied =
+    extras.occupancy && usableState(extras.occupancy) !== null ? extras.occupancy.state === 'on' : null
+
+  return {
+    demo: Boolean(extras.demo),
+    available: true,
+    entityId: entity.entity_id,
+    name: friendlyName(entity) || 'Thermostat',
+    hvacMode: entity.state || null,
+    hvacAction: stringOrNull(entity.attributes?.hvac_action),
+    currentTemperatureF: currentFromClimate ?? currentFromSensor,
+    targetTemperatureF: toFahrenheitOrNull(entity.attributes?.temperature, unit),
+    targetTempLowF: climateRangeTemp(entity.attributes?.target_temp_low, unit),
+    targetTempHighF: climateRangeTemp(entity.attributes?.target_temp_high, unit),
+    humidity: humidityFromClimate ?? humidityFromSensor,
+    presetMode: stringOrNull(entity.attributes?.preset_mode),
+    presetModes: Array.isArray(entity.attributes?.preset_modes)
+      ? entity.attributes.preset_modes.map((mode) => String(mode))
+      : [],
+    hvacModes: Array.isArray(entity.attributes?.hvac_modes)
+      ? entity.attributes.hvac_modes.map((mode) => String(mode))
+      : [],
+    fanMode: stringOrNull(entity.attributes?.fan_mode),
+    fanModes: Array.isArray(entity.attributes?.fan_modes)
+      ? entity.attributes.fan_modes.map((mode) => String(mode))
+      : [],
+    fanRunning: String(entity.attributes?.fan || '').toLowerCase() === 'on',
+    equipmentRunning: String(entity.attributes?.equipment_running || ''),
+    climateMode: stringOrNull(entity.attributes?.climate_mode),
+    occupied,
+    minTemp: Math.ceil(toFahrenheitOrNull(entity.attributes?.min_temp, unit) ?? 45),
+    maxTemp: Math.floor(toFahrenheitOrNull(entity.attributes?.max_temp, unit) ?? 95),
+    step: 1,
+    scheduleAvailable: Boolean(extras.schedule?.available),
+    scheduleNote: extras.schedule?.note ?? null,
+    schedule: Array.isArray(extras.schedule?.periods) ? extras.schedule.periods : [],
+  }
+}
+
+async function loadClimateSchedule(entity) {
+  const fromClimate = scheduleFromUnknown(entity?.attributes)
+  if (fromClimate.length > 0) {
+    return { available: true, note: null, periods: fromClimate, source: 'climate-attributes' }
+  }
+
+  try {
+    const states = await haGetJson('/api/states')
+    if (Array.isArray(states)) {
+      for (const state of states) {
+        const entityId = String(state?.entity_id || '')
+        const haystack = `${entityId} ${friendlyName(state)}`.toLowerCase()
+        if (!haystack.includes('thermostat') && !haystack.includes('ecobee')) continue
+        if (entityId === entity?.entity_id) continue
+        const periods = scheduleFromUnknown(state?.attributes)
+        if (periods.length > 0) {
+          return { available: true, note: null, periods, source: entityId }
+        }
+      }
+
+      const scheduleEntities = states.filter((state) => String(state?.entity_id || '').startsWith('schedule.'))
+      for (const scheduleEntity of scheduleEntities) {
+        const haystack = `${scheduleEntity.entity_id} ${friendlyName(scheduleEntity)}`.toLowerCase()
+        if (!haystack.includes('thermostat') && !haystack.includes('ecobee') && !haystack.includes('climate')) continue
+        const fetched = await fetchHaSchedule(scheduleEntity.entity_id)
+        if (fetched.length > 0) {
+          return { available: true, note: null, periods: fetched, source: scheduleEntity.entity_id }
+        }
+      }
+    }
+  } catch {
+    // Fall through to the unavailable note when related entities cannot be read.
+  }
+
+  return {
+    available: false,
+    note: "Today's schedule is not exposed by Home Assistant.",
+    periods: [],
+    source: null,
+  }
+}
+
+function scheduleFromUnknown(value) {
+  if (!value || typeof value !== 'object') return []
+  const candidates = [value.schedule, value.program, value.today, value.climates, value.events]
+  for (const candidate of candidates) {
+    const periods = normalizeSchedulePeriods(candidate)
+    if (periods.length > 0) return periods
+  }
+  return []
+}
+
+function normalizeSchedulePeriods(candidate) {
+  if (!candidate) return []
+  if (Array.isArray(candidate)) {
+    return candidate
+      .map((entry) => normalizeSchedulePeriod(entry))
+      .filter(Boolean)
+  }
+  if (typeof candidate === 'object') {
+    const weekday = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'][new Date().getDay()]
+    return normalizeSchedulePeriods(candidate[weekday] || candidate.today || candidate.schedule)
+  }
+  return []
+}
+
+function normalizeSchedulePeriod(entry) {
+  if (!entry || typeof entry !== 'object') return null
+  const start = entry.start || entry.time || entry.start_time || entry.from
+  const climate = entry.climate || entry.name || entry.preset || entry.climate_mode
+  const heat = entry.heatF ?? entry.heat ?? entry.temperature ?? entry.heat_temp
+  if (!start && !climate) return null
+  return {
+    start: start ? String(start) : null,
+    climate: climate ? String(climate) : null,
+    heatF: numberOrNull(heat),
+  }
+}
+
+async function fetchHaSchedule(entityId) {
+  try {
+    const response = await fetch(`${HA_URL}/api/services/schedule/get_schedule?return_response`, {
+      method: 'POST',
+      headers: haHeaders(),
+      body: JSON.stringify({ entity_id: entityId }),
+      signal: AbortSignal.timeout(8000),
+    })
+    if (!response.ok) return []
+    const payload = await response.json()
+    return normalizeSchedulePeriods(payload?.service_response?.[entityId] || payload?.service_response || payload)
+  } catch {
+    return []
+  }
+}
+
+function demoClimatePayload() {
+  return {
+    demo: true,
+    available: true,
+    ...DEMO_CLIMATE,
+  }
+}
+
+async function setClimateTemperature(temperature) {
+  if (!Number.isFinite(temperature)) return null
+
+  if (DEMO_MODE) {
+    DEMO_CLIMATE.targetTemperatureF = snapClimateTemp(
+      temperature,
+      DEMO_CLIMATE.minTemp,
+      DEMO_CLIMATE.maxTemp,
+      DEMO_CLIMATE.step,
+    )
+    return demoClimatePayload()
+  }
+
+  const current = await loadClimatePayload()
+  if (!current.available || !current.entityId) return null
+  const next = snapClimateTemp(temperature, current.minTemp, current.maxTemp, current.step)
+  const data = { entity_id: current.entityId }
+  if (current.hvacMode === 'heat_cool' && current.targetTempLowF !== null && current.targetTempHighF !== null) {
+    const delta = next - (current.targetTemperatureF ?? current.targetTempLowF)
+    data.target_temp_low = snapClimateTemp(current.targetTempLowF + delta, current.minTemp, current.maxTemp, current.step)
+    data.target_temp_high = snapClimateTemp(current.targetTempHighF + delta, current.minTemp, current.maxTemp, current.step)
+  } else {
+    data.temperature = next
+  }
+  await haCallService('climate', 'set_temperature', data)
+  await waitForClimate(current.entityId, (entity) => {
+    const unit = String(entity.attributes?.temperature_unit || '°F')
+    const value = toFahrenheitOrNull(entity.attributes?.temperature, unit)
+    return value !== null && Math.abs(value - next) < 0.05
+  })
+  return loadClimatePayload()
+}
+
+async function setClimatePreset(preset) {
+  if (!preset) return null
+
+  if (DEMO_MODE) {
+    if (!DEMO_CLIMATE.presetModes.includes(preset)) return null
+    DEMO_CLIMATE.presetMode = preset
+    return demoClimatePayload()
+  }
+
+  const current = await loadClimatePayload()
+  if (!current.available || !current.entityId) return null
+  if (current.presetModes.length > 0 && !current.presetModes.includes(preset)) return null
+  await haCallService('climate', 'set_preset_mode', { entity_id: current.entityId, preset_mode: preset })
+  await waitForClimate(current.entityId, (entity) => entity.attributes?.preset_mode === preset)
+  return loadClimatePayload()
+}
+
+async function setClimateHvacMode(hvacMode) {
+  if (!hvacMode) return null
+
+  if (DEMO_MODE) {
+    if (!DEMO_CLIMATE.hvacModes.includes(hvacMode)) return null
+    DEMO_CLIMATE.hvacMode = hvacMode
+    DEMO_CLIMATE.hvacAction = hvacMode === 'off' ? 'off' : 'idle'
+    return demoClimatePayload()
+  }
+
+  const current = await loadClimatePayload()
+  if (!current.available || !current.entityId) return null
+  if (current.hvacModes.length > 0 && !current.hvacModes.includes(hvacMode)) return null
+  await haCallService('climate', 'set_hvac_mode', { entity_id: current.entityId, hvac_mode: hvacMode })
+  await waitForClimate(current.entityId, (entity) => entity.state === hvacMode)
+  return loadClimatePayload()
+}
+
+async function setClimateFanMode(fanMode) {
+  if (!fanMode) return null
+
+  if (DEMO_MODE) {
+    if (!DEMO_CLIMATE.fanModes.includes(fanMode)) return null
+    DEMO_CLIMATE.fanMode = fanMode
+    DEMO_CLIMATE.fanRunning = fanMode === 'on'
+    return demoClimatePayload()
+  }
+
+  const current = await loadClimatePayload()
+  if (!current.available || !current.entityId) return null
+  if (current.fanModes.length > 0 && !current.fanModes.includes(fanMode)) return null
+  await haCallService('climate', 'set_fan_mode', { entity_id: current.entityId, fan_mode: fanMode })
+  await waitForClimate(current.entityId, (entity) => entity.attributes?.fan_mode === fanMode)
+  return loadClimatePayload()
+}
+
+function climateRangeTemp(value, unit) {
+  const converted = toFahrenheitOrNull(value, unit)
+  if (converted === null || converted <= 0) return null
+  return converted
+}
+
+function snapClimateTemp(value, min, max, step) {
+  const safeStep = Number.isFinite(step) && step > 0 ? step : 1
+  const clamped = Math.max(min, Math.min(max, value))
+  return Math.round(clamped / safeStep) * safeStep
+}
+
+async function waitForClimate(entityId, predicate) {
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await wait(250)
+    try {
+      const state = await haGetJson(`/api/states/${encodeURIComponent(entityId)}`)
+      if (state && predicate(state)) return
+    } catch {
+      // Keep polling briefly; the follow-up payload load still reports the latest state.
+    }
+  }
+}
+
 async function loadDailyPayload({ emptyCalendar }) {
   const weather = await loadWeatherPayload()
   const sun = await loadSunPayload()
@@ -1133,7 +1533,7 @@ async function loadCalendarPayload({ emptyCalendar }) {
     }
 
     const selected = selectCalendars(calendars)
-    const { start, end } = todayRange()
+    const { start, end } = upcomingRange()
     const events = []
 
     for (const calendar of selected.entities) {
@@ -1149,6 +1549,7 @@ async function loadCalendarPayload({ emptyCalendar }) {
     }
 
     events.sort((a, b) => a.start.localeCompare(b.start) || a.summary.localeCompare(b.summary))
+    const upcoming = events.filter((event) => calendarEventIsUpcoming(event)).slice(0, 3)
 
     return {
       demo: false,
@@ -1159,7 +1560,7 @@ async function loadCalendarPayload({ emptyCalendar }) {
         entityId: calendar.entity_id,
         name: calendar.name || calendar.entity_id,
       })),
-      events,
+      events: upcoming,
       setupHint: selected.source === 'icloud' ? null : ICLOUD_SETUP_HINT,
     }
   } catch {
@@ -1274,6 +1675,8 @@ function normalizeForecast(entry, entity, type) {
     templowF: toFahrenheitOrNull(entry.templow, unit),
     precipitationProbability:
       typeof entry.precipitation_probability === 'number' ? entry.precipitation_probability : null,
+    precipitation: typeof entry.precipitation === 'number' ? entry.precipitation : null,
+    precipitationUnit: String(entity?.attributes?.precipitation_unit || 'in'),
     humidity: typeof entry.humidity === 'number' ? entry.humidity : null,
     windSpeed: typeof entry.wind_speed === 'number' ? entry.wind_speed : null,
     type,
@@ -1328,7 +1731,7 @@ function demoCalendarPayload({ empty, reason, connected = false }) {
     source: 'demo',
     reason,
     entities: [{ entityId: 'calendar.demo', name: 'Demo Calendar' }],
-    events: empty ? [] : demoCalendarEvents(),
+    events: empty ? [] : demoCalendarEvents().slice(0, 3),
     setupHint: ICLOUD_SETUP_HINT,
   }
 }
@@ -1347,6 +1750,8 @@ function demoHourlyForecast() {
       temperatureF: 68 + Math.round(Math.sin(index / 2) * 4) - (night ? 3 : 0),
       templowF: null,
       precipitationProbability: index % 5 === 4 ? 40 : 10,
+      precipitation: index % 5 === 4 ? 0.08 : 0,
+      precipitationUnit: 'in',
       humidity: 46 + (index % 4),
       windSpeed: 6 + (index % 3),
       type: 'hourly',
@@ -1366,6 +1771,8 @@ function demoDailyForecast() {
       temperatureF: 74 - index,
       templowF: 61 - Math.floor(index / 2),
       precipitationProbability: conditions[index] === 'rainy' || conditions[index] === 'snowy' ? 60 : 15,
+      precipitation: conditions[index] === 'rainy' || conditions[index] === 'snowy' ? 0.12 : 0,
+      precipitationUnit: 'in',
       humidity: 50,
       windSpeed: 9,
       type: 'daily',
@@ -1375,13 +1782,30 @@ function demoDailyForecast() {
 
 function demoCalendarEvents() {
   const now = new Date()
+  const tomorrow = new Date(startOfDay(now))
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  tomorrow.setHours(9, 0, 0, 0)
+  const later = new Date(startOfDay(now))
+  later.setDate(later.getDate() + 2)
+  later.setHours(18, 30, 0, 0)
   const events = [
     demoEvent('all-day', 'House systems check', startOfDay(now), endOfDay(now), true, 'Summit Station'),
     demoEvent('standup', 'Site standup', addMinutes(now, 75), addMinutes(now, 105), false, 'Office'),
     demoEvent('pickup', 'School pickup', addMinutes(now, 195), addMinutes(now, 225), false, 'North gate'),
     demoEvent('dinner', 'Family dinner', addMinutes(now, 330), addMinutes(now, 390), false, 'Home'),
+    demoEvent('tomorrow', 'Morning briefing', tomorrow, addMinutes(tomorrow, 45), false, 'Office'),
+    demoEvent('later', 'Neighborhood meeting', later, addMinutes(later, 60), false, 'Clubhouse'),
   ]
-  return events.filter((event) => new Date(event.end).getTime() > now.getTime() || event.allDay)
+  return events.filter((event) => calendarEventIsUpcoming(event, now))
+}
+
+function calendarEventIsUpcoming(event, now = new Date()) {
+  if (!event) return false
+  if (event.allDay) {
+    const end = /^\d{4}-\d{2}-\d{2}$/.test(event.end) ? new Date(`${event.end}T00:00:00`) : new Date(event.end)
+    return end.getTime() > now.getTime()
+  }
+  return new Date(event.end).getTime() > now.getTime()
 }
 
 function demoEvent(id, summary, start, end, allDay, location) {
@@ -1397,10 +1821,10 @@ function demoEvent(id, summary, start, end, allDay, location) {
   }
 }
 
-function todayRange() {
+function upcomingRange() {
   const start = startOfDay(new Date())
   const end = new Date(start)
-  end.setDate(end.getDate() + 1)
+  end.setDate(end.getDate() + 45)
   return { start: start.toISOString(), end: end.toISOString() }
 }
 

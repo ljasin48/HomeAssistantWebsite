@@ -4,10 +4,16 @@ export type ForecastPoint = {
   temperatureF: number | null
   templowF: number | null
   precipitationProbability: number | null
+  precipitation: number | null
+  precipitationUnit: string | null
   humidity: number | null
   windSpeed: number | null
   type: 'hourly' | 'daily' | string
 }
+
+export type HourlyStripItem =
+  | { kind: 'hour'; hour: ForecastPoint }
+  | { kind: 'sunrise' | 'sunset'; at: string }
 
 export type DailyWeather = {
   demo: boolean
@@ -100,6 +106,22 @@ export function eventEnd(event: CalendarEvent): Date {
   return new Date(event.end)
 }
 
+export function upcomingEvents(events: CalendarEvent[], limit = 3, now = new Date()): CalendarEvent[] {
+  return remainingEvents(events, now)
+    .slice()
+    .sort((a, b) => eventStart(a).getTime() - eventStart(b).getTime() || a.summary.localeCompare(b.summary))
+    .slice(0, limit)
+}
+
+export function isEventToday(event: CalendarEvent, now = new Date()): boolean {
+  const start = eventStart(event)
+  return (
+    start.getFullYear() === now.getFullYear() &&
+    start.getMonth() === now.getMonth() &&
+    start.getDate() === now.getDate()
+  )
+}
+
 export function formatEventTime(event: CalendarEvent): string {
   if (event.allDay) return 'All day'
   return eventStart(event).toLocaleTimeString([], {
@@ -107,6 +129,17 @@ export function formatEventTime(event: CalendarEvent): string {
     minute: '2-digit',
     hour12: true,
   })
+}
+
+export function formatEventWhen(event: CalendarEvent, now = new Date()): string {
+  const time = formatEventTime(event)
+  if (isEventToday(event, now)) return time
+  const date = eventStart(event).toLocaleDateString([], {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+  })
+  return `${date} · ${time}`
 }
 
 export function formatSunTime(value: string | null): string {
@@ -125,6 +158,58 @@ export function formatHourLabel(value: string | null): string {
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
   return date.toLocaleTimeString([], { hour: 'numeric', hour12: true })
+}
+
+export function hourlyWithSunEvents(
+  hourly: ForecastPoint[],
+  sunrise: string | null,
+  sunset: string | null,
+): HourlyStripItem[] {
+  const hours = hourly
+    .map((hour) => ({ hour, time: hour.datetime ? new Date(hour.datetime).getTime() : Number.NaN }))
+    .filter((entry) => Number.isFinite(entry.time))
+    .sort((a, b) => a.time - b.time)
+
+  const events: Array<{ kind: 'sunrise' | 'sunset'; at: string; time: number }> = []
+  for (const [kind, value] of [
+    ['sunrise', sunrise],
+    ['sunset', sunset],
+  ] as const) {
+    if (!value) continue
+    const time = new Date(value).getTime()
+    if (Number.isFinite(time)) events.push({ kind, at: value, time })
+  }
+  events.sort((a, b) => a.time - b.time)
+
+  const items: HourlyStripItem[] = []
+  let eventIndex = 0
+  const hourMs = 60 * 60 * 1000
+  const rangeStart = hours[0]?.time ?? Number.NEGATIVE_INFINITY
+  const rangeEnd = hours.length > 0 ? hours[hours.length - 1].time + hourMs : Number.POSITIVE_INFINITY
+
+  const takeEventsBefore = (limit: number) => {
+    while (eventIndex < events.length && events[eventIndex].time < limit) {
+      const event = events[eventIndex]
+      if (event.time >= rangeStart && event.time < rangeEnd) {
+        items.push({ kind: event.kind, at: event.at })
+      }
+      eventIndex += 1
+    }
+  }
+
+  for (const entry of hours) {
+    takeEventsBefore(entry.time)
+    items.push({ kind: 'hour', hour: entry.hour })
+  }
+  takeEventsBefore(rangeEnd)
+
+  for (const event of events) {
+    if (!items.some((item) => item.kind === event.kind && item.at === event.at)) {
+      items.push({ kind: event.kind, at: event.at })
+    }
+  }
+
+  return items
 }
 
 export function formatDayLabel(value: string | null, index: number): string {

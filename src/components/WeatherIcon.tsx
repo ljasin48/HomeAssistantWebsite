@@ -3,14 +3,90 @@ type WeatherIconProps = {
   className?: string
 }
 
+export type WeatherCardMood =
+  | 'rain'
+  | 'cloudy'
+  | 'partlycloudy'
+  | 'sunny'
+  | 'night'
+  | 'storm'
+  | 'snow'
+  | 'fog'
+  | 'windy'
+  | 'exceptional'
+  | 'unknown'
+
+const PREVIEW_CONDITIONS: Record<string, string> = {
+  rain: 'rainy',
+  rainy: 'rainy',
+  pouring: 'pouring',
+  'snowy-rainy': 'snowy-rainy',
+  cloud: 'cloudy',
+  cloudy: 'cloudy',
+  partlycloudy: 'partlycloudy',
+  'partly-cloudy': 'partlycloudy',
+  sun: 'sunny',
+  sunny: 'sunny',
+  clear: 'sunny',
+  lightning: 'lightning',
+  'lightning-rainy': 'lightning-rainy',
+  storm: 'lightning',
+  hail: 'hail',
+  snow: 'snowy',
+  snowy: 'snowy',
+  fog: 'fog',
+  windy: 'windy',
+  'windy-variant': 'windy-variant',
+  night: 'clear-night',
+  'clear-night': 'clear-night',
+  exceptional: 'exceptional',
+  unknown: 'unknown',
+}
+
+export function previewWeatherCondition(value: string | null): string | null {
+  if (!value) return null
+  const key = value.trim().toLowerCase()
+  return PREVIEW_CONDITIONS[key] ?? (key ? key : null)
+}
+
+export function weatherCardMood(condition: string): WeatherCardMood {
+  const key = condition.toLowerCase().trim()
+  if (
+    key === 'hail' ||
+    key === 'storm' ||
+    key.includes('lightning') ||
+    key.includes('storm')
+  ) {
+    return 'storm'
+  }
+  if (key === 'pouring' || key === 'snowy-rainy' || key.includes('rain')) return 'rain'
+  if (key.includes('snow')) return 'snow'
+  if (key === 'fog') return 'fog'
+  if (key === 'windy' || key === 'windy-variant') return 'windy'
+  if (key === 'exceptional') return 'exceptional'
+  if (key === 'clear-night' || key === 'night') return 'night'
+  if (key === 'sunny' || key === 'clear') return 'sunny'
+  if (key === 'partlycloudy' || key === 'partly-cloudy') return 'partlycloudy'
+  if (key.includes('cloud')) return 'cloudy'
+  if (key === 'unknown' || key === '' || key === 'unavailable') return 'unknown'
+  return 'unknown'
+}
+
+export function weatherCardClass(condition: string): string {
+  return `weather-card weather-${weatherCardMood(condition)}`
+}
+
 export function weatherTone(condition: string): string {
   const key = condition.toLowerCase()
-  if (key.includes('lightning')) return 'text-yellow-300'
+  if (key.includes('lightning') || key === 'hail' || key === 'storm') return 'text-sky-100'
   if (key.includes('rain') || key === 'pouring') return 'text-sky-300'
-  if (key.includes('snow') || key === 'hail') return 'text-cyan-100'
+  if (key.includes('snow')) return 'text-cyan-100'
   if (key === 'clear-night' || key === 'night') return 'text-indigo-300'
-  if (key.includes('cloud') || key === 'fog' || key === 'partlycloudy') return 'text-sky-200'
+  if (key === 'fog') return 'text-slate-200'
+  if (key.includes('cloud') || key === 'partlycloudy') return 'text-slate-100'
   if (key === 'windy' || key === 'windy-variant') return 'text-teal-200'
+  if (key === 'exceptional') return 'text-rose-200'
+  if (key === 'unknown' || key === 'unavailable') return 'text-slate-300'
   return 'text-amber-300'
 }
 
@@ -18,11 +94,13 @@ export function weatherChipTone(
   condition: string,
 ): 'cyan' | 'amber' | 'green' | 'orange' | 'violet' | 'rose' | 'slate' | 'yellow' {
   const key = condition.toLowerCase()
-  if (key.includes('lightning')) return 'yellow'
+  if (key.includes('lightning') || key === 'hail' || key === 'storm') return 'cyan'
   if (key.includes('rain') || key === 'pouring') return 'cyan'
-  if (key.includes('snow') || key === 'hail') return 'cyan'
+  if (key.includes('snow')) return 'cyan'
   if (key === 'clear-night' || key === 'night') return 'violet'
-  if (key.includes('cloud') || key === 'fog' || key === 'partlycloudy') return 'slate'
+  if (key === 'fog' || key.includes('cloud') || key === 'partlycloudy') return 'slate'
+  if (key === 'exceptional') return 'rose'
+  if (key === 'unknown' || key === 'unavailable') return 'slate'
   return 'amber'
 }
 

@@ -32,7 +32,7 @@ To talk to a real Home Assistant:
 
 The header pill turns green **Connected** when the proxy WebSocket is authenticated. Outdoor weather comes from `weather.forecast_home` when that entity exists, otherwise the first `weather.*` entity, and is shown in °F.
 
-The **Daily** section shows current conditions with the hourly and daily forecast in one widget, sunrise and sunset, the next calendar event, and the rest of today’s agenda. On a landscape tablet or computer the first row is weather and calendar, and the second row is the home map and quick controls. Calendar events come from Home Assistant `calendar.*` entities. iCloud calendars are preferred when their entity id or name includes `icloud`, `apple`, or `caldav`. If Home Assistant has no calendar entities, Daily uses demo calendar data and shows how to connect iCloud.
+The **Daily** section is the top row: calendar, weather, and the Ecobee thermostat. Weather shows current conditions with the hourly and daily forecast, sunrise, and sunset. The calendar shows the next 3 upcoming events regardless of date, and includes the date when an event is not today. The Ecobee card shows a thermometer icon with live thermostat temperature, setpoint, humidity, HVAC mode, comfort setting, and occupancy. The setpoint moves by whole degrees. Mode, fan, and comfort open dropdowns. On a landscape tablet or computer those three cards share one row; on a narrow screen they stack. The second row is the home map and quick controls. Calendar events come from Home Assistant `calendar.*` entities. The thermostat uses `climate.living_room_thermostat`. iCloud calendars are preferred when their entity id or name includes `icloud`, `apple`, or `caldav`. If Home Assistant has no calendar entities, Daily uses demo calendar data and shows how to connect iCloud.
 
 To preview the empty agenda while Demo Mode is on, open [http://localhost:5173/?calendar=empty](http://localhost:5173/?calendar=empty).
 
@@ -105,10 +105,15 @@ The browser talks only to this app:
 - `GET /api/health` — Demo Mode vs live, and whether Home Assistant is reachable
 - `GET /api/state/:entityId` — one entity state, fetched server-side
 - `GET /api/weather` — discovered weather entity plus hourly and daily forecasts
-- `GET /api/daily` — weather, sun, and today’s calendar for the Daily section
+- `GET /api/daily` — weather, sun, and the next 3 upcoming calendar events for the Daily section
 - `GET /api/devices` — live Home Assistant lights, switches, plugs, and room map, or demo devices when `HA_TOKEN` is empty
 - `POST /api/devices/:deviceId/toggle` — toggle a light, switch, or plug
 - `POST /api/devices/:deviceId/brightness` — set brightness for a dimmable light
+- `GET /api/climate` — live Ecobee / home thermostat from `climate.living_room_thermostat`, or a demo thermostat when `HA_TOKEN` is empty
+- `POST /api/climate/temperature` — set the thermostat target temperature
+- `POST /api/climate/preset` — set the thermostat comfort/preset mode
+- `POST /api/climate/hvac` — set the thermostat HVAC mode
+- `POST /api/climate/fan` — set the thermostat fan mode
 - `GET /api/tesla` — live solar inverter, wall connector, day summary, and vehicles, or demo Tesla data when `HA_TOKEN` is empty
 - `GET /api/voice/status` — whether Home Assistant is configured and reachable for Assist voice
 - `GET /api/voice/tts/:clipId` — same-origin spoken reply audio fetched from Home Assistant
