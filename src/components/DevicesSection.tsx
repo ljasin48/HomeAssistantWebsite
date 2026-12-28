@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { kindLabel, roomName, type Device, type DeviceRoom } from '../lib/devices'
+import { kindLabel, roomName, type Device, type DeviceKind, type DeviceRoom } from '../lib/devices'
 import { HomeMap } from './HomeMap'
+import { deviceKindIcon, DevicesIcon, IconChip } from './Icons'
 
 type DevicesSectionProps = {
   rooms: DeviceRoom[]
@@ -27,8 +28,11 @@ export function DevicesSection({
   return (
     <section className="flex min-h-0 min-w-0 flex-col gap-1.5" aria-label="Devices">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-slate-100 lg:text-lg">
-          <span className="mr-2 text-[11px] font-semibold tracking-[0.22em] text-[#38bdf8] uppercase">Devices</span>
+        <h2 className="flex items-center gap-2 text-base font-semibold text-slate-100 lg:text-lg">
+          <IconChip tone="amber" size="sm">
+            <DevicesIcon className="h-3.5 w-3.5" />
+          </IconChip>
+          <span className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">Devices</span>
           Map and Quick Controls
         </h2>
         <div className="flex items-center gap-2">
@@ -37,8 +41,9 @@ export function DevicesSection({
               Demo devices
             </span>
           ) : null}
-          <span className="text-xs text-slate-400 tabular-nums">
-            {onCount} on · {devices.length} total
+          <span className="rounded-full border border-white/8 bg-black/25 px-2.5 py-1 text-xs tabular-nums">
+            <span className={onCount > 0 ? 'font-semibold text-amber-300' : 'text-slate-400'}>{onCount} on</span>
+            <span className="text-slate-500"> · {devices.length} total</span>
           </span>
         </div>
       </div>
@@ -62,8 +67,13 @@ export function DevicesSection({
           onToggle={onToggle}
         />
 
-        <article className="flex min-h-0 min-w-0 flex-col rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#0b1219] p-3">
-          <h3 className="text-[11px] font-semibold tracking-[0.18em] text-[#38bdf8] uppercase">Quick Controls</h3>
+        <article className="dash-card flex min-h-0 min-w-0 flex-col p-3">
+          <div className="flex items-center gap-2">
+            <IconChip tone="amber" size="sm">
+              <DevicesIcon className="h-3.5 w-3.5" />
+            </IconChip>
+            <h3 className="text-[11px] font-semibold tracking-[0.18em] text-amber-300 uppercase">Quick Controls</h3>
+          </div>
           <ul className="mt-2 grid min-h-0 flex-1 grid-cols-1 gap-1.5 overflow-y-auto lg:grid-cols-2">
             {devices.map((device) => {
               const on = device.state === 'on'
@@ -71,10 +81,12 @@ export function DevicesSection({
               return (
                 <li key={device.id}>
                   <div
-                    className={`rounded-xl border px-2 py-0.5 ${
+                    className={`rounded-xl border px-2 py-1 ${
                       selected
-                        ? 'border-[rgba(245,166,35,0.4)] bg-[rgba(245,166,35,0.08)]'
-                        : 'border-white/5 bg-black/20'
+                        ? 'border-amber-400/40 bg-amber-400/10'
+                        : on
+                          ? 'border-amber-400/20 bg-amber-400/8'
+                          : 'border-white/6 bg-black/20'
                     }`}
                   >
                     <button
@@ -85,18 +97,23 @@ export function DevicesSection({
                       }}
                       className="flex w-full items-center justify-between gap-2 text-left"
                     >
-                      <span className="min-w-0">
-                        <span className="block truncate text-sm font-medium text-slate-100">{device.name}</span>
-                        <span className="block truncate text-[11px] text-slate-500">
-                          {kindLabel(device.kind)} · {roomName(rooms, device.room)}
-                          {device.supportsBrightness && device.brightness !== null
-                            ? ` · ${on ? device.brightness : 0}%`
-                            : ''}
+                      <span className="flex min-w-0 items-center gap-2">
+                        <IconChip tone={deviceTone(device.kind, on)} size="sm">
+                          {deviceKindIcon(device.kind, 'h-3.5 w-3.5')}
+                        </IconChip>
+                        <span className="min-w-0">
+                          <span className="block truncate text-sm font-medium text-slate-100">{device.name}</span>
+                          <span className="block truncate text-[11px] text-slate-500">
+                            {kindLabel(device.kind)} · {roomName(rooms, device.room)}
+                            {device.supportsBrightness && device.brightness !== null
+                              ? ` · ${on ? device.brightness : 0}%`
+                              : ''}
+                          </span>
                         </span>
                       </span>
                       <span
                         className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide ${
-                          on ? 'bg-amber-400/15 text-amber-300' : 'bg-white/5 text-slate-400'
+                          on ? 'bg-amber-400/20 text-amber-200' : 'bg-white/5 text-slate-400'
                         }`}
                       >
                         {on ? 'On' : 'Off'}
@@ -129,4 +146,11 @@ export function DevicesSection({
       </div>
     </section>
   )
+}
+
+function deviceTone(kind: DeviceKind, on: boolean): 'amber' | 'cyan' | 'green' | 'slate' {
+  if (!on) return 'slate'
+  if (kind === 'light') return 'amber'
+  if (kind === 'plug') return 'green'
+  return 'cyan'
 }

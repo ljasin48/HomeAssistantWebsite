@@ -3,19 +3,56 @@ type WeatherIconProps = {
   className?: string
 }
 
+export function weatherTone(condition: string): string {
+  const key = condition.toLowerCase()
+  if (key.includes('lightning')) return 'text-yellow-300'
+  if (key.includes('rain') || key === 'pouring') return 'text-sky-300'
+  if (key.includes('snow') || key === 'hail') return 'text-cyan-100'
+  if (key === 'clear-night' || key === 'night') return 'text-indigo-300'
+  if (key.includes('cloud') || key === 'fog' || key === 'partlycloudy') return 'text-sky-200'
+  if (key === 'windy' || key === 'windy-variant') return 'text-teal-200'
+  return 'text-amber-300'
+}
+
+export function weatherChipTone(
+  condition: string,
+): 'cyan' | 'amber' | 'green' | 'orange' | 'violet' | 'rose' | 'slate' | 'yellow' {
+  const key = condition.toLowerCase()
+  if (key.includes('lightning')) return 'yellow'
+  if (key.includes('rain') || key === 'pouring') return 'cyan'
+  if (key.includes('snow') || key === 'hail') return 'cyan'
+  if (key === 'clear-night' || key === 'night') return 'violet'
+  if (key.includes('cloud') || key === 'fog' || key === 'partlycloudy') return 'slate'
+  return 'amber'
+}
+
 export function WeatherIcon({ condition, className }: WeatherIconProps) {
   const key = condition.toLowerCase()
 
-  if (key.includes('rain') || key === 'pouring' || key === 'lightning-rainy') {
+  if (key.includes('lightning')) {
     return (
       <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
-          d="M7 16.5A4.5 4.5 0 0 1 8.2 7.7 5.5 5.5 0 0 1 18.7 10 3.5 3.5 0 0 1 18 17H8"
+          d="M7 15.2A4.5 4.5 0 0 1 8.2 6.4 5.5 5.5 0 0 1 18.7 8.7 3.5 3.5 0 0 1 18 15.7H8"
           stroke="currentColor"
           strokeWidth="1.6"
           strokeLinecap="round"
         />
-        <path d="M9 19.5 8 21.5M13 19.5 12 21.5M17 19.5 16 21.5" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M12.4 12.2 10 16.2h2.4L11.2 20.2 15.4 14.8h-2.4l1.4-2.6Z" fill="currentColor" />
+      </svg>
+    )
+  }
+
+  if (key.includes('rain') || key === 'pouring') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path
+          d="M7 15.4A4.5 4.5 0 0 1 8.2 6.6 5.5 5.5 0 0 1 18.7 8.9 3.5 3.5 0 0 1 18 15.9H8"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+        <path d="M9 18.2 8 20.4M13 18.2 12 20.4M17 18.2 16 20.4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
     )
   }
@@ -24,17 +61,31 @@ export function WeatherIcon({ condition, className }: WeatherIconProps) {
     return (
       <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
-          d="M7 15.5A4.5 4.5 0 0 1 8.2 6.7 5.5 5.5 0 0 1 18.7 9 3.5 3.5 0 0 1 18 16H8"
+          d="M7 15.2A4.5 4.5 0 0 1 8.2 6.4 5.5 5.5 0 0 1 18.7 8.7 3.5 3.5 0 0 1 18 15.7H8"
           stroke="currentColor"
           strokeWidth="1.6"
           strokeLinecap="round"
         />
-        <path d="M9 19h.01M12 20.5h.01M15 19h.01" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
+        <path d="M9 18.6h.01M12 20.2h.01M15 18.6h.01" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
       </svg>
     )
   }
 
-  if (key.includes('cloud') || key === 'fog' || key === 'partlycloudy') {
+  if (key === 'partlycloudy') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <circle cx="9.2" cy="9" r="2.6" stroke="currentColor" strokeWidth="1.6" />
+        <path
+          d="M8.2 17.2A3.8 3.8 0 0 1 9.2 9.8 4.6 4.6 0 0 1 18 11.8 3 3 0 0 1 17.4 17.6H8.6"
+          stroke="currentColor"
+          strokeWidth="1.6"
+          strokeLinecap="round"
+        />
+      </svg>
+    )
+  }
+
+  if (key.includes('cloud') || key === 'fog') {
     return (
       <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
         <path
@@ -56,6 +107,16 @@ export function WeatherIcon({ condition, className }: WeatherIconProps) {
           strokeWidth="1.6"
           strokeLinejoin="round"
         />
+      </svg>
+    )
+  }
+
+  if (key === 'windy' || key === 'windy-variant') {
+    return (
+      <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+        <path d="M4 9.5h10.2a2.3 2.3 0 1 0-2.1-3.2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M4 13h13.4a2.4 2.4 0 1 1-2.2 3.3" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M4 16.6h7.2" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
       </svg>
     )
   }

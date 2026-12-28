@@ -19,16 +19,21 @@ export function VoiceChat({ phase, message, onClose }: VoiceChatProps) {
           : 'Grok voice'
 
   return (
-    <div className="pointer-events-none fixed inset-x-0 top-[4.6rem] z-30 flex justify-end px-3 sm:top-[3.6rem] lg:px-4">
+    <div className="pointer-events-none fixed inset-x-0 top-[6.5rem] z-30 flex justify-end px-3 sm:top-[4.5rem] lg:px-4">
       <aside
-        className="pointer-events-auto w-full max-w-sm rounded-2xl border border-[rgba(56,189,248,0.22)] bg-[#0b1219] p-3 shadow-[0_0_28px_rgba(8,47,73,0.45)]"
+        className="dash-card pointer-events-auto w-full max-w-sm border-sky-400/25 p-3 shadow-[0_0_28px_rgba(8,47,73,0.45)]"
         role="dialog"
         aria-label="Grok voice"
       >
         <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-[11px] font-semibold tracking-[0.18em] text-[#38bdf8] uppercase">Voice</p>
-            <h2 className="mt-1 text-sm font-semibold text-slate-100">{title}</h2>
+          <div className="flex min-w-0 items-start gap-2.5">
+            <span className="mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-400/15 text-sky-300">
+              <MicrophoneIcon className="h-4 w-4" />
+            </span>
+            <div className="min-w-0">
+              <p className="text-[11px] font-semibold tracking-[0.18em] text-sky-300 uppercase">Voice</p>
+              <h2 className="mt-1 text-sm font-semibold text-slate-100">{title}</h2>
+            </div>
           </div>
           <button
             type="button"

@@ -8,6 +8,17 @@ import {
   type TeslaVehicle,
   type TeslaWallConnector,
 } from '../lib/tesla'
+import {
+  BatteryIcon,
+  BoltIcon,
+  CarIcon,
+  GridIcon,
+  HomeIcon,
+  IconChip,
+  RefreshIcon,
+  SolarIcon,
+  WallConnectorIcon,
+} from './Icons'
 
 type TeslaSectionProps = {
   data: TeslaPayload | null
@@ -25,8 +36,11 @@ export function TeslaSection({ data, error, loading, refreshing, onRefresh }: Te
   return (
     <section className="flex min-w-0 flex-col gap-2 px-0 pb-1" aria-label="Energy Tesla">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-slate-100 lg:text-lg">
-          <span className="mr-2 text-[11px] font-semibold tracking-[0.22em] text-[#38bdf8] uppercase">Energy</span>
+        <h2 className="flex items-center gap-2 text-base font-semibold text-slate-100 lg:text-lg">
+          <IconChip tone="green" size="sm">
+            <BoltIcon className="h-3.5 w-3.5" />
+          </IconChip>
+          <span className="text-[11px] font-semibold tracking-[0.22em] text-emerald-300 uppercase">Energy</span>
           Tesla
         </h2>
         <div className="flex items-center gap-2">
@@ -41,7 +55,7 @@ export function TeslaSection({ data, error, loading, refreshing, onRefresh }: Te
             disabled={loading || refreshing}
             aria-label="Refresh Tesla energy data"
             aria-busy={refreshing}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[rgba(56,189,248,0.28)] bg-black/25 text-[#38bdf8] transition hover:border-[#38bdf8]/60 hover:bg-[#38bdf8]/10 disabled:cursor-not-allowed disabled:opacity-60"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-emerald-400/30 bg-emerald-400/10 text-emerald-300 transition hover:border-emerald-300/70 hover:bg-emerald-400/15 disabled:cursor-not-allowed disabled:opacity-60"
           >
             <RefreshIcon className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
           </button>
@@ -52,7 +66,7 @@ export function TeslaSection({ data, error, loading, refreshing, onRefresh }: Te
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
 
       {data && !data.connected ? (
-        <article className="rounded-2xl border border-dashed border-white/10 bg-[#0b1219] px-4 py-6">
+        <article className="dash-card border-dashed px-4 py-6">
           <p className="text-sm font-medium text-slate-100">Tesla data is disconnected</p>
           <p className="mt-1 text-sm text-slate-400">
             Solar inverter, wall connector, and vehicle status will show here when Tesla is connected.
@@ -94,40 +108,74 @@ function SolarInverterCard({
   solar: NonNullable<TeslaPayload['solar']>
   summary: TeslaPayload['summary']
 }) {
+  const gridState = (solar.gridState ?? '').toLowerCase()
+  const exporting = gridState.includes('export')
+  const importing = gridState.includes('import')
   const gridDirection = solar.gridState
     ? `${solar.gridState[0].toUpperCase()}${solar.gridState.slice(1)}`
     : 'Flow'
+  const producing = (solar.productionKw ?? 0) > 0.05
 
   return (
-    <article className="rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#0b1219] p-3">
-      <h3 className="text-[11px] font-semibold tracking-[0.18em] text-[#38bdf8] uppercase">Solar inverter</h3>
+    <article className="dash-card p-3">
+      <div className="flex items-center gap-2">
+        <IconChip tone={producing ? 'yellow' : 'slate'} size="sm">
+          <SolarIcon className="h-3.5 w-3.5" />
+        </IconChip>
+        <h3 className="text-[11px] font-semibold tracking-[0.18em] text-yellow-300 uppercase">Solar inverter</h3>
+      </div>
       <div className="mt-2 grid gap-2">
-        <EnergyGroup title="Solar">
-          <GroupMetric label="Producing" value={formatKw(solar.productionKw)} />
+        <EnergyGroup title="Solar" icon={<SolarIcon className="h-3.5 w-3.5" />} tone="yellow">
+          <GroupMetric label="Producing" value={formatKw(solar.productionKw)} accent={producing ? 'text-yellow-200' : undefined} />
           <GroupMetric label="Produced" value={formatKwh(summary?.producedKwh ?? null)} />
         </EnergyGroup>
-        <EnergyGroup title="Home">
-          <GroupMetric label="Using" value={formatKw(solar.homeUsageKw)} />
+        <EnergyGroup title="Home" icon={<HomeIcon className="h-3.5 w-3.5" />} tone="orange">
+          <GroupMetric label="Using" value={formatKw(solar.homeUsageKw)} accent="text-orange-200" />
           <GroupMetric label="Used" value={formatKwh(summary?.usedKwh ?? null)} />
         </EnergyGroup>
-        <EnergyGroup title="Grid">
+        <EnergyGroup
+          title="Grid"
+          icon={<GridIcon className="h-3.5 w-3.5" />}
+          tone={exporting ? 'green' : importing ? 'rose' : 'cyan'}
+        >
           <GroupMetric
             className="col-span-2"
             label={gridDirection}
             value={formatKw(solar.gridFlowKw === null ? null : Math.abs(solar.gridFlowKw))}
+            accent={exporting ? 'text-emerald-200' : importing ? 'text-rose-200' : undefined}
           />
-          <GroupMetric label="Exported" value={formatKwh(summary?.exportedKwh ?? null)} />
-          <GroupMetric label="Imported" value={formatKwh(summary?.importedKwh ?? null)} />
+          <GroupMetric label="Exported" value={formatKwh(summary?.exportedKwh ?? null)} accent="text-emerald-200" />
+          <GroupMetric label="Imported" value={formatKwh(summary?.importedKwh ?? null)} accent="text-rose-200" />
         </EnergyGroup>
       </div>
     </article>
   )
 }
 
-function EnergyGroup({ title, children }: { title: string; children: ReactNode }) {
+function EnergyGroup({
+  title,
+  icon,
+  tone,
+  children,
+}: {
+  title: string
+  icon: ReactNode
+  tone: 'yellow' | 'orange' | 'green' | 'rose' | 'cyan'
+  children: ReactNode
+}) {
+  const titles = {
+    yellow: 'text-yellow-300',
+    orange: 'text-orange-300',
+    green: 'text-emerald-300',
+    rose: 'text-rose-300',
+    cyan: 'text-sky-300',
+  }
   return (
-    <section className="rounded-xl border border-white/5 bg-black/20 px-2.5 py-2">
-      <h4 className="text-[10px] font-semibold tracking-[0.16em] text-[#38bdf8] uppercase">{title}</h4>
+    <section className="dash-tile px-2.5 py-2">
+      <h4 className={`flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] uppercase ${titles[tone]}`}>
+        {icon}
+        {title}
+      </h4>
       <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1">{children}</dl>
     </section>
   )
@@ -137,32 +185,40 @@ function GroupMetric({
   label,
   value,
   className,
+  accent,
 }: {
   label: string
   value: string
   className?: string
+  accent?: string
 }) {
   return (
     <div className={`min-w-0 ${className ?? ''}`}>
       <dt className="truncate text-[10px] tracking-wide text-slate-500 uppercase">{label}</dt>
-      <dd className="text-sm font-semibold text-slate-100 tabular-nums">{value}</dd>
+      <dd className={`text-sm font-semibold tabular-nums ${accent ?? 'text-slate-100'}`}>{value}</dd>
     </div>
   )
 }
 
 function WallConnectorCard({ wallConnector }: { wallConnector: TeslaWallConnector }) {
+  const charging = isCharging(wallConnector.state)
   return (
-    <article className="rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#0b1219] p-3">
+    <article className="dash-card p-3">
       <div className="flex items-start justify-between gap-2">
-        <h3 className="text-[11px] font-semibold tracking-[0.18em] text-[#38bdf8] uppercase">Wall connector</h3>
-        <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+        <div className="flex items-center gap-2">
+          <IconChip tone={charging ? 'green' : 'slate'} size="sm">
+            <WallConnectorIcon className="h-3.5 w-3.5" />
+          </IconChip>
+          <h3 className="text-[11px] font-semibold tracking-[0.18em] text-emerald-300 uppercase">Wall connector</h3>
+        </div>
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${chargeTone(wallConnector.state)}`}>
           {chargingLabel(wallConnector.state)}
         </span>
       </div>
       <p className="mt-2 text-sm font-semibold text-slate-100">{wallConnector.name}</p>
       <p className="text-xs text-slate-500">{wallConnector.vehicle ?? 'No vehicle connected'}</p>
       <dl className="mt-3 grid grid-cols-2 gap-2">
-        <FlowStat label="Power" value={formatKw(wallConnector.powerKw)} />
+        <FlowStat label="Power" value={formatKw(wallConnector.powerKw)} icon={<BoltIcon className="h-3 w-3" />} accent={charging ? 'text-emerald-200' : undefined} />
         <FlowStat label="Session" value={formatKwh(wallConnector.sessionKwh)} />
         <FlowStat label="Daily" value={formatKwh(wallConnector.dailyKwh)} />
         <FlowStat label="Lifetime" value={formatKwh(wallConnector.lifetimeKwh)} />
@@ -180,8 +236,8 @@ function renderVehicleSlot(vehicles: TeslaVehicle[], model: string, missing?: bo
 
 function MissingCard({ title, detail }: { title: string; detail: string }) {
   return (
-    <article className="rounded-2xl border border-dashed border-white/10 bg-[#0b1219] p-3">
-      <h3 className="text-[11px] font-semibold tracking-[0.18em] text-[#38bdf8] uppercase">{title}</h3>
+    <article className="dash-card border-dashed p-3">
+      <h3 className="text-[11px] font-semibold tracking-[0.18em] text-slate-400 uppercase">{title}</h3>
       <p className="mt-3 text-sm font-medium text-slate-100">Unavailable</p>
       <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p>
     </article>
@@ -190,62 +246,98 @@ function MissingCard({ title, detail }: { title: string; detail: string }) {
 
 function VehicleCard({ vehicle }: { vehicle: TeslaVehicle }) {
   const unavailable = vehicle.available === false
+  const charging = isCharging(vehicle.chargingState)
+  const charge = vehicle.chargePercent ?? 0
   return (
-    <article className="rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#0b1219] p-3">
+    <article className="dash-card p-3">
       <div className="flex items-start justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold text-slate-100">{vehicle.name}</h3>
-          <p className="text-xs text-slate-500">
-            {[vehicle.model, vehicle.location ?? (unavailable ? 'Asleep or unavailable' : 'Location unavailable')]
-              .filter(Boolean)
-              .join(' · ')}
-          </p>
+        <div className="flex min-w-0 items-start gap-2">
+          <IconChip tone={charging ? 'green' : 'cyan'} size="sm">
+            <CarIcon className="h-3.5 w-3.5" />
+          </IconChip>
+          <div className="min-w-0">
+            <h3 className="text-sm font-semibold text-slate-100">{vehicle.name}</h3>
+            <p className="text-xs text-slate-500">
+              {[vehicle.model, vehicle.location ?? (unavailable ? 'Asleep or unavailable' : 'Location unavailable')]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          </div>
         </div>
-        <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+        <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${chargeTone(vehicle.chargingState)}`}>
           {chargingLabel(vehicle.chargingState)}
         </span>
       </div>
       <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/10">
         <div
-          className="h-full rounded-full bg-[#f5a623]"
-          style={{ width: `${Math.max(0, Math.min(100, vehicle.chargePercent ?? 0))}%` }}
+          className={`h-full rounded-full ${batteryBar(charge, charging)}`}
+          style={{ width: `${Math.max(0, Math.min(100, charge))}%` }}
         />
       </div>
       <dl className="mt-2 grid grid-cols-3 gap-2">
-        <FlowStat label="Charge" value={formatPercent(vehicle.chargePercent)} />
+        <FlowStat
+          label="Charge"
+          value={formatPercent(vehicle.chargePercent)}
+          icon={<BatteryIcon className="h-3 w-3" />}
+          accent={charge >= 50 ? 'text-emerald-200' : charge >= 20 ? 'text-amber-200' : 'text-rose-200'}
+        />
         <FlowStat label="Range" value={vehicle.rangeMiles === null ? '—' : `${Math.round(vehicle.rangeMiles)} mi`} />
         <FlowStat
           label="Climate"
           value={vehicle.climateOn === null ? '—' : vehicle.climateOn ? 'On' : 'Off'}
           detail={vehicle.insideTempF === null ? undefined : `${Math.round(vehicle.insideTempF)}°F`}
+          accent={vehicle.climateOn ? 'text-orange-200' : undefined}
         />
       </dl>
     </article>
   )
 }
 
-function FlowStat({ label, value, detail }: { label: string; value: string; detail?: string }) {
+function FlowStat({
+  label,
+  value,
+  detail,
+  icon,
+  accent,
+}: {
+  label: string
+  value: string
+  detail?: string
+  icon?: ReactNode
+  accent?: string
+}) {
   return (
-    <div className="rounded-xl border border-white/5 bg-black/20 px-2.5 py-2">
-      <p className="text-[10px] tracking-wide text-slate-500 uppercase">{label}</p>
-      <p className="mt-0.5 text-sm font-semibold text-slate-100 tabular-nums">{value}</p>
+    <div className="dash-tile px-2.5 py-2">
+      <p className="flex items-center gap-1 text-[10px] tracking-wide text-slate-500 uppercase">
+        {icon}
+        {label}
+      </p>
+      <p className={`mt-0.5 text-sm font-semibold tabular-nums ${accent ?? 'text-slate-100'}`}>{value}</p>
       {detail ? <p className="text-[11px] text-slate-400">{detail}</p> : null}
     </div>
   )
 }
 
-function RefreshIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
-      <path
-        d="M20 12a8 8 0 1 1-2.2-5.5"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-      <path d="M20 4.5V9h-4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  )
+function isCharging(state: string | null): boolean {
+  const key = (state ?? '').toLowerCase()
+  return key === 'charging' || key === 'charging_reduced' || key === 'starting'
+}
+
+function chargeTone(state: string | null): string {
+  const key = (state ?? '').toLowerCase()
+  if (isCharging(state) || key === 'complete' || key === 'charging_finished') {
+    return 'bg-emerald-400/15 text-emerald-300'
+  }
+  if (key === 'error' || key === 'no_power') return 'bg-rose-400/15 text-rose-300'
+  if (key === 'disconnected' || key === 'not_connected') return 'bg-white/8 text-slate-300'
+  return 'bg-amber-400/15 text-amber-300'
+}
+
+function batteryBar(charge: number, charging: boolean): string {
+  if (charging) return 'bg-emerald-400'
+  if (charge >= 50) return 'bg-emerald-400'
+  if (charge >= 20) return 'bg-amber-400'
+  return 'bg-rose-400'
 }
 
 function vehicleOrder(name: string): number {
