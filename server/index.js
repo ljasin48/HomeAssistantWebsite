@@ -38,6 +38,25 @@ const DEMO_WEATHER = {
   last_updated: new Date().toISOString(),
 }
 
+const DEMO_ROOMS = [
+  { id: 'living', name: 'Living Room', x: 4, y: 6, w: 46, h: 42 },
+  { id: 'kitchen', name: 'Kitchen', x: 52, y: 6, w: 44, h: 42 },
+  { id: 'office', name: 'Office', x: 4, y: 50, w: 28, h: 30 },
+  { id: 'bedroom', name: 'Bedroom', x: 34, y: 50, w: 34, h: 30 },
+  { id: 'garage', name: 'Garage', x: 70, y: 50, w: 26, h: 30 },
+  { id: 'porch', name: 'Porch', x: 4, y: 82, w: 92, h: 14 },
+]
+
+const DEMO_DEVICES = [
+  { id: 'light.living_room', name: 'Living Room Lights', kind: 'light', room: 'living', state: 'on', x: 22, y: 24 },
+  { id: 'light.kitchen', name: 'Kitchen Lights', kind: 'light', room: 'kitchen', state: 'off', x: 74, y: 22 },
+  { id: 'switch.kitchen_plug', name: 'Coffee Plug', kind: 'plug', room: 'kitchen', state: 'on', x: 86, y: 36 },
+  { id: 'switch.office', name: 'Office Switch', kind: 'switch', room: 'office', state: 'off', x: 18, y: 64 },
+  { id: 'light.bedroom', name: 'Bedroom Lamp', kind: 'light', room: 'bedroom', state: 'on', x: 51, y: 64 },
+  { id: 'switch.garage_plug', name: 'Garage Plug', kind: 'plug', room: 'garage', state: 'off', x: 83, y: 64 },
+  { id: 'light.porch', name: 'Porch Light', kind: 'light', room: 'porch', state: 'off', x: 50, y: 89 },
+]
+
 const app = express()
 app.disable('x-powered-by')
 
@@ -106,6 +125,20 @@ app.get('/api/daily', async (req, res) => {
   }
 })
 
+app.get('/api/devices', (_req, res) => {
+  res.json(loadDevicesPayload())
+})
+
+app.post('/api/devices/:deviceId/toggle', (req, res) => {
+  const deviceId = String(req.params.deviceId || '')
+  const device = toggleDemoDevice(deviceId)
+  if (!device) {
+    res.status(404).json({ error: 'Device not found' })
+    return
+  }
+  res.json({ device, devices: loadDevicesPayload().devices })
+})
+
 if (existsSync(DIST)) {
   app.use(express.static(DIST, { index: false, maxAge: '1h' }))
   app.get(/^(?!\/api\/|\/ws\/).*/, (req, res, next) => {
@@ -150,6 +183,21 @@ server.listen(PORT, '0.0.0.0', () => {
   const serving = existsSync(DIST) ? 'serving built frontend' : 'API/WebSocket only (use Vite on :5173)'
   console.log(`Summit Station listening on http://0.0.0.0:${PORT} · ${mode} · ${serving}`)
 })
+
+function loadDevicesPayload() {
+  return {
+    demo: true,
+    rooms: DEMO_ROOMS,
+    devices: DEMO_DEVICES.map((device) => ({ ...device })),
+  }
+}
+
+function toggleDemoDevice(deviceId) {
+  const device = DEMO_DEVICES.find((entry) => entry.id === deviceId)
+  if (!device) return null
+  device.state = device.state === 'on' ? 'off' : 'on'
+  return { ...device }
+}
 
 async function loadDailyPayload({ emptyCalendar }) {
   const weather = await loadWeatherPayload()

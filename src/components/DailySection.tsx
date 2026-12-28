@@ -22,7 +22,7 @@ type DailySectionProps = {
 
 export function DailySection({ data, error, loading }: DailySectionProps) {
   return (
-    <section className="flex min-w-0 flex-1 flex-col gap-4 px-4 py-4 sm:px-7 sm:py-6" aria-label="Daily">
+    <section className="flex min-w-0 flex-col gap-4 px-4 py-4 sm:px-7 sm:py-6" aria-label="Daily">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[11px] font-semibold tracking-[0.22em] text-[#38bdf8] uppercase">

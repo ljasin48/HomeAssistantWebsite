@@ -36,6 +36,8 @@ The **Daily** section shows current conditions, hourly and daily forecasts, sunr
 
 To preview the empty agenda while Demo Mode is on, open [http://localhost:5173/?calendar=empty](http://localhost:5173/?calendar=empty).
 
+The **Devices** section shows demo lights, switches, and plugs on an interactive home map. Click a map marker or a control to toggle it. Live Home Assistant device control stays paused while Demo Mode is on.
+
 ### Production build on your Mac
 
 ```bash
@@ -100,4 +102,6 @@ The browser talks only to this app:
 - `GET /api/state/:entityId` — one entity state, fetched server-side
 - `GET /api/weather` — discovered weather entity plus hourly and daily forecasts
 - `GET /api/daily` — weather, sun, and today’s calendar for the Daily section
+- `GET /api/devices` — demo lights, switches, plugs, and room map
+- `POST /api/devices/:deviceId/toggle` — toggle a demo device
 - `WS /ws/ha` — authenticated Home Assistant WebSocket proxy

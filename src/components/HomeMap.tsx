@@ -1,0 +1,89 @@
+import type { Device, DeviceRoom } from '../lib/devices'
+
+type HomeMapProps = {
+  rooms: DeviceRoom[]
+  devices: Device[]
+  selectedId: string | null
+  onSelect: (deviceId: string) => void
+  onToggle: (deviceId: string) => void
+}
+
+export function HomeMap({ rooms, devices, selectedId, onSelect, onToggle }: HomeMapProps) {
+  const selected = devices.find((device) => device.id === selectedId) ?? null
+
+  return (
+    <div className="relative overflow-hidden rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#081018]">
+      <svg viewBox="0 0 100 100" className="block h-auto w-full" role="img" aria-label="Home map">
+        <rect x="1.5" y="2" width="97" height="96" rx="3" fill="#0b1219" stroke="rgba(56,189,248,0.22)" />
+        {rooms.map((room) => (
+          <g key={room.id}>
+            <rect
+              x={room.x}
+              y={room.y}
+              width={room.w}
+              height={room.h}
+              rx="1.6"
+              fill="rgba(8,16,24,0.92)"
+              stroke="rgba(56,189,248,0.28)"
+            />
+            <text x={room.x + 2} y={room.y + 5} fill="#7dd3fc" fontSize="3.1" letterSpacing="0.12em">
+              {room.name.toUpperCase()}
+            </text>
+          </g>
+        ))}
+        {devices.map((device) => {
+          const on = device.state === 'on'
+          const selectedMarker = device.id === selectedId
+          return (
+            <g
+              key={device.id}
+              className="cursor-pointer"
+              role="button"
+              tabIndex={0}
+              aria-label={`${device.name}, ${on ? 'on' : 'off'}`}
+              onClick={() => {
+                onSelect(device.id)
+                onToggle(device.id)
+              }}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter' || event.key === ' ') {
+                  event.preventDefault()
+                  onSelect(device.id)
+                  onToggle(device.id)
+                }
+              }}
+            >
+              <circle
+                cx={device.x}
+                cy={device.y}
+                r={selectedMarker ? 3.4 : 2.8}
+                fill={on ? '#f5a623' : '#0f1720'}
+                stroke={selectedMarker ? '#e2e8f0' : on ? '#fbbf24' : '#38bdf8'}
+                strokeWidth="0.6"
+              />
+              <circle cx={device.x} cy={device.y} r="1.1" fill={on ? '#0b1219' : '#38bdf8'} />
+              <text
+                x={device.x}
+                y={device.y + 5.4}
+                textAnchor="middle"
+                fill={on ? '#fbbf24' : '#94a3b8'}
+                fontSize="2.3"
+              >
+                {shortName(device.name)}
+              </text>
+            </g>
+          )
+        })}
+      </svg>
+      <p className="border-t border-white/5 px-4 py-2.5 text-xs text-slate-400">
+        {selected
+          ? `${selected.name} is ${selected.state}. Click a marker or control to toggle.`
+          : 'Click a marker or control to toggle a light, switch, or plug.'}
+      </p>
+    </div>
+  )
+}
+
+function shortName(name: string): string {
+  return name.replace(/ Lights$/, '').replace(/ Plug$/, '').replace(/ Lamp$/, '').replace(/ Switch$/, '')
+}
