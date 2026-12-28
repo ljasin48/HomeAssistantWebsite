@@ -45,6 +45,13 @@ export function DevicesSection({
 
       {loading ? <p className="text-sm text-slate-400">Loading devices…</p> : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}
+      {!loading && !error && devices.length === 0 ? (
+        <p className="text-sm text-slate-400">
+          {demo
+            ? 'No demo devices are available.'
+            : 'No Home Assistant lights, switches, or plugs were found.'}
+        </p>
+      ) : null}
 
       <div className="grid min-h-0 min-w-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]">
         <HomeMap

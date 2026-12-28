@@ -23,6 +23,7 @@ export type Device = {
 
 export type DevicesPayload = {
   demo: boolean
+  available?: boolean
   rooms: DeviceRoom[]
   devices: Device[]
 }
@@ -42,12 +43,7 @@ export async function toggleDevice(deviceId: string): Promise<DevicesPayload> {
   if (!response.ok) {
     throw new Error(`Unable to toggle ${deviceId}`)
   }
-  const payload = (await response.json()) as { devices: Device[] }
-  return {
-    demo: true,
-    rooms: [],
-    devices: payload.devices,
-  }
+  return readDevicesMutation(response)
 }
 
 export async function setDeviceBrightness(deviceId: string, brightness: number): Promise<DevicesPayload> {
@@ -59,10 +55,15 @@ export async function setDeviceBrightness(deviceId: string, brightness: number):
   if (!response.ok) {
     throw new Error(`Unable to set brightness for ${deviceId}`)
   }
-  const payload = (await response.json()) as { devices: Device[] }
+  return readDevicesMutation(response)
+}
+
+async function readDevicesMutation(response: Response): Promise<DevicesPayload> {
+  const payload = (await response.json()) as Partial<DevicesPayload> & { devices: Device[] }
   return {
-    demo: true,
-    rooms: [],
+    demo: Boolean(payload.demo),
+    available: payload.available,
+    rooms: payload.rooms ?? [],
     devices: payload.devices,
   }
 }

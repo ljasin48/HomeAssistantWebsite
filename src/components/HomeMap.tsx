@@ -32,7 +32,7 @@ export function HomeMap({ rooms, devices, selectedId, onSelect, onToggle }: Home
               fill="rgba(8,16,24,0.92)"
               stroke="rgba(56,189,248,0.28)"
             />
-            <text x={room.x + 2} y={room.y + 5} fill="#7dd3fc" fontSize="3.1" letterSpacing="0.12em">
+            <text x={room.x + 1.6} y={room.y + 4.2} fill="#7dd3fc" fontSize="2.4" letterSpacing="0.08em">
               {room.name.toUpperCase()}
             </text>
           </g>
@@ -70,10 +70,10 @@ export function HomeMap({ rooms, devices, selectedId, onSelect, onToggle }: Home
               <circle cx={device.x} cy={device.y} r="1.1" fill={on ? '#0b1219' : '#38bdf8'} />
               <text
                 x={device.x}
-                y={device.y + 5.4}
+                y={device.y + 4.6}
                 textAnchor="middle"
                 fill={on ? '#fbbf24' : '#94a3b8'}
-                fontSize="2.3"
+                fontSize="1.9"
               >
                 {shortName(device.name)}
               </text>
@@ -91,5 +91,14 @@ export function HomeMap({ rooms, devices, selectedId, onSelect, onToggle }: Home
 }
 
 function shortName(name: string): string {
-  return name.replace(/ Lights$/, '').replace(/ Plug$/, '').replace(/ Lamp$/, '').replace(/ Switch$/, '')
+  const cleaned = name
+    .replace(/^Garage Power Strip /, '')
+    .replace(/^Master Bedroom Plugs /, '')
+    .replace(/^Patio Plugs /, '')
+    .replace(/ Lights$/, '')
+    .replace(/ Light$/, '')
+    .replace(/ Plug$/, '')
+    .replace(/ Lamp$/, '')
+    .replace(/ Switch$/, '')
+  return cleaned.length > 11 ? `${cleaned.slice(0, 10)}…` : cleaned
 }

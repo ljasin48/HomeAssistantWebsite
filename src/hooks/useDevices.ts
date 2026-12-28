@@ -42,8 +42,12 @@ export function useDevices(): {
     }
 
     void load()
+    const id = window.setInterval(() => {
+      void load()
+    }, 8000)
     return () => {
       cancelled = true
+      window.clearInterval(id)
     }
   }, [])
 
@@ -57,6 +61,8 @@ export function useDevices(): {
     try {
       const payload = await toggleDevice(deviceId)
       setDevices(payload.devices)
+      if (payload.rooms.length > 0) setRooms(payload.rooms)
+      setDemo(payload.demo)
       setError(null)
     } catch {
       setDevices(previous)
@@ -77,6 +83,8 @@ export function useDevices(): {
     try {
       const payload = await setDeviceBrightness(deviceId, next)
       setDevices(payload.devices)
+      if (payload.rooms.length > 0) setRooms(payload.rooms)
+      setDemo(payload.demo)
       setError(null)
     } catch {
       setDevices(previous)

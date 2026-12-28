@@ -1,11 +1,14 @@
 import type { ConnectionStatus } from '../lib/ha'
 import { formatTemperatureF, type WeatherSnapshot } from '../lib/weather'
+import { MicrophoneIcon } from './VoiceChat'
 import { WeatherIcon } from './WeatherIcon'
 
 type HeaderProps = {
   status: ConnectionStatus
   weather: WeatherSnapshot
   clock: string
+  voiceActive: boolean
+  onVoiceClick: () => void
 }
 
 const STATUS_COPY: Record<ConnectionStatus, string> = {
@@ -15,7 +18,7 @@ const STATUS_COPY: Record<ConnectionStatus, string> = {
   disconnected: 'Disconnected',
 }
 
-export function Header({ status, weather, clock }: HeaderProps) {
+export function Header({ status, weather, clock, voiceActive, onVoiceClick }: HeaderProps) {
   return (
     <header className="flex min-w-0 flex-col gap-2 border-b border-[rgba(56,189,248,0.16)] px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 lg:px-4">
       <div className="flex min-w-0 items-center justify-between gap-3 sm:justify-start sm:gap-4">
@@ -26,6 +29,19 @@ export function Header({ status, weather, clock }: HeaderProps) {
       </div>
 
       <div className="flex items-center justify-end gap-3 sm:gap-4">
+        <button
+          type="button"
+          onClick={onVoiceClick}
+          aria-label={voiceActive ? 'End Grok Assist' : 'Start Grok Assist'}
+          aria-pressed={voiceActive}
+          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition ${
+            voiceActive
+              ? 'border-[#f5a623]/50 bg-[#f5a623]/15 text-[#f5a623] shadow-[0_0_12px_rgba(245,166,35,0.35)]'
+              : 'border-[rgba(56,189,248,0.28)] bg-black/25 text-[#38bdf8] hover:border-[#38bdf8]/60 hover:bg-[#38bdf8]/10'
+          }`}
+        >
+          <MicrophoneIcon className="h-4 w-4" />
+        </button>
         <div className="flex items-center gap-2 text-[#38bdf8]">
           <WeatherIcon condition={weather.condition} className="h-5 w-5" />
           <span className="text-sm font-medium tabular-nums sm:text-[15px]">

@@ -18,6 +18,7 @@ export type TeslaWallConnector = {
 export type TeslaVehicle = {
   id: string
   name: string
+  model?: string | null
   chargePercent: number | null
   rangeMiles: number | null
   chargingState: string | null
@@ -25,6 +26,14 @@ export type TeslaVehicle = {
   location: string | null
   climateOn: boolean | null
   insideTempF: number | null
+  available?: boolean
+}
+
+export type TeslaMissing = {
+  solar: boolean
+  wallConnector: boolean
+  model3: boolean
+  modelY: boolean
 }
 
 export type TeslaSummary = {
@@ -43,13 +52,14 @@ export type TeslaPayload = {
   wallConnector: TeslaWallConnector | null
   vehicles: TeslaVehicle[]
   summary: TeslaSummary | null
+  missing?: TeslaMissing
 }
 
 export async function fetchTesla(options?: { missing?: boolean }): Promise<TeslaPayload> {
   const params = new URLSearchParams()
   if (options?.missing) params.set('missing', '1')
   const query = params.toString()
-  const response = await fetch(`/api/tesla${query ? `?${query}` : ''}`)
+  const response = await fetch(`/api/tesla${query ? `?${query}` : ''}`, { cache: 'no-store' })
   if (!response.ok) {
     throw new Error('Unable to load Tesla data')
   }
@@ -73,9 +83,25 @@ export function formatPercent(value: number | null): string {
 
 export function chargingLabel(state: string | null): string {
   if (!state) return 'Unknown'
-  if (state === 'charging') return 'Charging'
-  if (state === 'complete') return 'Charge complete'
-  if (state === 'idle') return 'Idle'
-  if (state === 'ready') return 'Ready'
-  return state
+  const labels: Record<string, string> = {
+    charging: 'Charging',
+    charging_reduced: 'Charging',
+    charging_finished: 'Charge complete',
+    complete: 'Charge complete',
+    idle: 'Idle',
+    ready: 'Ready',
+    connected: 'Connected',
+    not_connected: 'Not connected',
+    disconnected: 'Disconnected',
+    waiting_car: 'Waiting for car',
+    negotiating: 'Negotiating',
+    starting: 'Starting',
+    stopped: 'Stopped',
+    no_power: 'No power',
+    booting: 'Booting',
+    error: 'Error',
+    unknown: 'Unknown',
+    unavailable: 'Unavailable',
+  }
+  return labels[state] ?? state.replace(/_/g, ' ')
 }

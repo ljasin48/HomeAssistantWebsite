@@ -36,9 +36,11 @@ The **Daily** section shows current conditions with the hourly and daily forecas
 
 To preview the empty agenda while Demo Mode is on, open [http://localhost:5173/?calendar=empty](http://localhost:5173/?calendar=empty).
 
-The **Devices** section shows demo lights, switches, and plugs on an interactive home map. Click a map marker or a control to toggle it. Dimmable lights also show a brightness slider. Live Home Assistant device control stays paused while Demo Mode is on.
+The **Devices** section shows Home Assistant lights, switches, and plugs on an interactive home map. Click a map marker or a control to toggle it. Dimmable lights also show a brightness slider. Rooms come from Home Assistant areas when those exist. Diagnostic and config entities, such as device LEDs, stay hidden. If `HA_TOKEN` is empty, Devices stays in Demo Mode. If Home Assistant is connected but no matching devices exist, the section shows an empty live state.
 
-The **Energy Tesla** section sits under Devices and shows four demo widgets: solar inverter, wall connector, Model 3, and Model Y. The solar inverter groups live flow and today’s totals as Solar, Home, and Grid. To preview the disconnected state, open [http://localhost:5173/?tesla=missing](http://localhost:5173/?tesla=missing).
+The **Energy Tesla** section sits under Devices and shows the solar inverter, wall connector, Model 3, and Model Y from Home Assistant. The solar inverter groups live flow and today’s totals as Solar, Home, and Grid. Wall connector daily energy is derived from lifetime energy since local midnight when Home Assistant has no daily sensor. Missing widgets stay visible and marked unavailable. To preview the disconnected state, open [http://localhost:5173/?tesla=missing](http://localhost:5173/?tesla=missing).
+
+The header has a microphone button on the right, next to weather and the clock. Click it to start a Home Assistant Assist pipeline run: speech-to-text, conversation, then text-to-speech. Summit Station uses the preferred Assist pipeline, so Grok can answer when it is the Home Assistant voice assistant. The browser talks only to this app. The server proxies Assist and keeps `HA_TOKEN` off the browser. In Demo Mode, or when Home Assistant is not connected, the button stays on the dashboard and shows that Grok voice needs Home Assistant connected.
 
 ### Production build on your Mac
 
@@ -83,7 +85,7 @@ If Home Assistant is served over HTTPS, the browser may block an HTTP iframe. In
 | Variable               | Default                  | Purpose                                                                 |
 | ---------------------- | ------------------------ | ----------------------------------------------------------------------- |
 | `HA_URL`               | `http://10.0.4.70:8123`  | Home Assistant base URL                                                 |
-| `HA_TOKEN`             | empty                    | Long-lived token. Empty enables Demo Mode                               |
+| `HA_TOKEN`             | empty                    | Long-lived token. Empty enables Demo Mode. Assist voice needs this token |
 | `HA_CALENDAR_ENTITIES` | empty                    | Optional comma-separated `calendar.*` ids. Empty auto-discovers calendars |
 | `PORT`                 | `3000`                   | Node server port                                                        |
 
@@ -104,8 +106,11 @@ The browser talks only to this app:
 - `GET /api/state/:entityId` — one entity state, fetched server-side
 - `GET /api/weather` — discovered weather entity plus hourly and daily forecasts
 - `GET /api/daily` — weather, sun, and today’s calendar for the Daily section
-- `GET /api/devices` — demo lights, switches, plugs, and room map
-- `POST /api/devices/:deviceId/toggle` — toggle a demo device
-- `POST /api/devices/:deviceId/brightness` — set demo brightness for a dimmable light
-- `GET /api/tesla` — demo solar inverter, wall connector, day summary, and vehicles
+- `GET /api/devices` — live Home Assistant lights, switches, plugs, and room map, or demo devices when `HA_TOKEN` is empty
+- `POST /api/devices/:deviceId/toggle` — toggle a light, switch, or plug
+- `POST /api/devices/:deviceId/brightness` — set brightness for a dimmable light
+- `GET /api/tesla` — live solar inverter, wall connector, day summary, and vehicles, or demo Tesla data when `HA_TOKEN` is empty
+- `GET /api/voice/status` — whether Home Assistant is configured and reachable for Assist voice
+- `GET /api/voice/tts/:clipId` — same-origin spoken reply audio fetched from Home Assistant
 - `WS /ws/ha` — authenticated Home Assistant WebSocket proxy
+- `WS /ws/voice` — server-side Home Assistant Assist proxy. The browser never sees `HA_TOKEN`

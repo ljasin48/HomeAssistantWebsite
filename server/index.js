@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -15,7 +16,11 @@ const HA_URL = stripTrailingSlash(process.env.HA_URL || 'http://10.0.4.70:8123')
 const HA_TOKEN = (process.env.HA_TOKEN || '').trim()
 const PORT = Number(process.env.PORT || 3000)
 const DEMO_MODE = HA_TOKEN.length === 0
+const ASSIST_SAMPLE_RATE = 16000
+const TTS_CLIP_TTL_MS = 60_000
+const TTS_MAX_BYTES = 5 * 1024 * 1024
 const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/i
+const ttsClips = new Map()
 const PREFERRED_WEATHER_ENTITY = 'weather.forecast_home'
 const CONFIGURED_CALENDARS = parseEntityList(process.env.HA_CALENDAR_ENTITIES)
 const ICLOUD_SETUP_HINT =
@@ -126,34 +131,82 @@ app.get('/api/daily', async (req, res) => {
   }
 })
 
-app.get('/api/devices', (_req, res) => {
-  res.json(loadDevicesPayload())
-})
-
-app.post('/api/devices/:deviceId/toggle', (req, res) => {
-  const deviceId = String(req.params.deviceId || '')
-  const device = toggleDemoDevice(deviceId)
-  if (!device) {
-    res.status(404).json({ error: 'Device not found' })
-    return
+app.get('/api/devices', async (_req, res) => {
+  try {
+    res.json(await loadDevicesPayload())
+  } catch {
+    res.status(502).json({ error: 'Unable to load devices' })
   }
-  res.json({ device, devices: loadDevicesPayload().devices })
 })
 
-app.post('/api/devices/:deviceId/brightness', (req, res) => {
+app.post('/api/devices/:deviceId/toggle', async (req, res) => {
+  const deviceId = String(req.params.deviceId || '')
+  try {
+    const payload = await toggleDevice(deviceId)
+    if (!payload) {
+      res.status(404).json({ error: 'Device not found' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to toggle device' })
+  }
+})
+
+app.post('/api/devices/:deviceId/brightness', async (req, res) => {
   const deviceId = String(req.params.deviceId || '')
   const brightness = Number(req.body?.brightness)
-  const device = setDemoBrightness(deviceId, brightness)
-  if (!device) {
-    res.status(404).json({ error: 'Device not found or brightness is not supported' })
-    return
+  try {
+    const payload = await setDeviceBrightness(deviceId, brightness)
+    if (!payload) {
+      res.status(404).json({ error: 'Device not found or brightness is not supported' })
+      return
+    }
+    res.json(payload)
+  } catch {
+    res.status(502).json({ error: 'Unable to set brightness' })
   }
-  res.json({ device, devices: loadDevicesPayload().devices })
 })
 
-app.get('/api/tesla', (req, res) => {
+app.get('/api/tesla', async (req, res) => {
   const missing = String(req.query.missing || '') === '1'
-  res.json(loadTeslaPayload({ missing }))
+  try {
+    res.json(await loadTeslaPayload({ missing }))
+  } catch {
+    res.status(502).json({ error: 'Unable to load Tesla data' })
+  }
+})
+
+app.get('/api/voice/status', async (_req, res) => {
+  if (DEMO_MODE) {
+    res.json({
+      mode: 'demo',
+      haConfigured: false,
+      haReachable: false,
+    })
+    return
+  }
+
+  const reachable = await pingHomeAssistant()
+  res.json({
+    mode: 'live',
+    haConfigured: true,
+    haReachable: reachable,
+  })
+})
+
+app.get('/api/voice/tts/:clipId', (req, res) => {
+  const clipId = String(req.params.clipId || '')
+  const clip = ttsClips.get(clipId)
+  if (!clip || clip.expiresAt < Date.now()) {
+    if (clip) ttsClips.delete(clipId)
+    res.status(404).json({ error: 'Spoken reply is no longer available' })
+    return
+  }
+
+  res.setHeader('Content-Type', clip.mimeType)
+  res.setHeader('Cache-Control', 'no-store')
+  res.send(clip.buffer)
 })
 
 if (existsSync(DIST)) {
@@ -174,17 +227,25 @@ if (existsSync(DIST)) {
 
 const server = createServer(app)
 const wss = new WebSocketServer({ noServer: true })
+const voiceWss = new WebSocketServer({ noServer: true })
 
 server.on('upgrade', (req, socket, head) => {
   const pathname = requestPath(req.url)
-  if (pathname !== '/ws/ha') {
-    socket.destroy()
+  if (pathname === '/ws/ha') {
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      wss.emit('connection', ws, req)
+    })
     return
   }
 
-  wss.handleUpgrade(req, socket, head, (ws) => {
-    wss.emit('connection', ws, req)
-  })
+  if (pathname === '/ws/voice') {
+    voiceWss.handleUpgrade(req, socket, head, (ws) => {
+      voiceWss.emit('connection', ws, req)
+    })
+    return
+  }
+
+  socket.destroy()
 })
 
 wss.on('connection', (browserWs) => {
@@ -195,15 +256,94 @@ wss.on('connection', (browserWs) => {
   attachLiveSocket(browserWs)
 })
 
-server.listen(PORT, '0.0.0.0', () => {
-  const mode = DEMO_MODE ? 'Demo Mode (no HA_TOKEN)' : `Live → ${HA_URL}`
-  const serving = existsSync(DIST) ? 'serving built frontend' : 'API/WebSocket only (use Vite on :5173)'
-  console.log(`Summit Station listening on http://0.0.0.0:${PORT} · ${mode} · ${serving}`)
+voiceWss.on('connection', (browserWs) => {
+  attachAssistVoiceSocket(browserWs)
 })
 
-function loadDevicesPayload() {
+server.listen(PORT, '0.0.0.0', () => {
+  const mode = DEMO_MODE ? 'Demo Mode (no HA_TOKEN)' : `Live → ${HA_URL}`
+  const voice = DEMO_MODE ? 'Assist voice needs Home Assistant' : 'Assist voice proxy ready'
+  const serving = existsSync(DIST) ? 'serving built frontend' : 'API/WebSocket only (use Vite on :5173)'
+  console.log(`Summit Station listening on http://0.0.0.0:${PORT} · ${mode} · ${voice} · ${serving}`)
+})
+
+const REGISTRY_TTL_MS = 60_000
+let registryCache = { at: 0, areas: [], devices: [], entities: [] }
+
+async function loadDevicesPayload() {
+  if (DEMO_MODE) return demoDevicesPayload()
+
+  const snapshot = await loadHaSnapshot()
+  const discovered = discoverLiveDevices(snapshot)
+  const rooms = layoutRooms(discovered, snapshot.areas)
+  return {
+    demo: false,
+    available: true,
+    rooms,
+    devices: placeDevices(discovered, rooms),
+  }
+}
+
+async function toggleDevice(deviceId) {
+  if (DEMO_MODE) {
+    const device = toggleDemoDevice(deviceId)
+    if (!device) return null
+    const payload = demoDevicesPayload()
+    return { device, devices: payload.devices, rooms: payload.rooms, demo: true }
+  }
+
+  if (!ENTITY_ID_RE.test(deviceId)) return null
+  const payload = await loadDevicesPayload()
+  const device = payload.devices.find((entry) => entry.id === deviceId)
+  if (!device) return null
+
+  const domain = deviceId.split('.')[0]
+  const service = device.state === 'on' ? 'turn_off' : 'turn_on'
+  await haCallService(domain, service, { entity_id: deviceId })
+  await waitForDeviceState(deviceId, device.state === 'on' ? 'off' : 'on')
+  const next = await loadDevicesPayload()
+  return {
+    device: next.devices.find((entry) => entry.id === deviceId) || device,
+    devices: next.devices,
+    rooms: next.rooms,
+    demo: false,
+  }
+}
+
+async function setDeviceBrightness(deviceId, brightness) {
+  if (DEMO_MODE) {
+    const device = setDemoBrightness(deviceId, brightness)
+    if (!device) return null
+    const payload = demoDevicesPayload()
+    return { device, devices: payload.devices, rooms: payload.rooms, demo: true }
+  }
+
+  if (!ENTITY_ID_RE.test(deviceId) || !Number.isFinite(brightness)) return null
+  const payload = await loadDevicesPayload()
+  const device = payload.devices.find((entry) => entry.id === deviceId)
+  if (!device || !device.supportsBrightness) return null
+
+  const nextBrightness = Math.max(0, Math.min(100, Math.round(brightness)))
+  if (nextBrightness <= 0) {
+    await haCallService('light', 'turn_off', { entity_id: deviceId })
+    await waitForDeviceState(deviceId, 'off')
+  } else {
+    await haCallService('light', 'turn_on', { entity_id: deviceId, brightness_pct: nextBrightness })
+    await waitForDeviceState(deviceId, 'on')
+  }
+  const next = await loadDevicesPayload()
+  return {
+    device: next.devices.find((entry) => entry.id === deviceId) || device,
+    devices: next.devices,
+    rooms: next.rooms,
+    demo: false,
+  }
+}
+
+function demoDevicesPayload() {
   return {
     demo: true,
+    available: true,
     rooms: DEMO_ROOMS,
     devices: DEMO_DEVICES.map((device) => ({ ...device })),
   }
@@ -221,21 +361,37 @@ function toggleDemoDevice(deviceId) {
   return { ...device }
 }
 
-function loadTeslaPayload({ missing }) {
+function setDemoBrightness(deviceId, brightness) {
+  const device = DEMO_DEVICES.find((entry) => entry.id === deviceId)
+  if (!device || !device.supportsBrightness || !Number.isFinite(brightness)) return null
+  const next = Math.max(0, Math.min(100, Math.round(brightness)))
+  device.brightness = next
+  device.state = next > 0 ? 'on' : 'off'
+  return { ...device }
+}
+
+async function loadTeslaPayload({ missing }) {
   if (missing) {
     return {
-      demo: true,
+      demo: DEMO_MODE,
       connected: false,
       reason: 'missing',
-      setupHint:
-        'Energy Tesla stays in Demo Mode for now. Live Tesla data will come from Home Assistant when that integration is connected.',
+      setupHint: DEMO_MODE
+        ? 'Energy Tesla stays in Demo Mode until Home Assistant is connected.'
+        : 'Preview of the disconnected Tesla state. Remove ?tesla=missing to load live Home Assistant entities.',
       solar: null,
       wallConnector: null,
       vehicles: [],
       summary: null,
+      missing: { solar: true, wallConnector: true, model3: true, modelY: true },
     }
   }
 
+  if (DEMO_MODE) return demoTeslaPayload()
+  return loadLiveTeslaPayload()
+}
+
+function demoTeslaPayload() {
   return {
     demo: true,
     connected: true,
@@ -260,6 +416,7 @@ function loadTeslaPayload({ missing }) {
       {
         id: 'vehicle.model_3',
         name: 'Model 3',
+        model: 'Model 3',
         chargePercent: 54,
         rangeMiles: 148,
         chargingState: 'idle',
@@ -267,10 +424,12 @@ function loadTeslaPayload({ missing }) {
         location: 'Office',
         climateOn: true,
         insideTempF: 71,
+        available: true,
       },
       {
         id: 'vehicle.model_y',
         name: 'Model Y',
+        model: 'Model Y',
         chargePercent: 82,
         rangeMiles: 246,
         chargingState: 'charging',
@@ -278,6 +437,7 @@ function loadTeslaPayload({ missing }) {
         location: 'Home',
         climateOn: false,
         insideTempF: 68,
+        available: true,
       },
     ],
     summary: {
@@ -286,16 +446,601 @@ function loadTeslaPayload({ missing }) {
       exportedKwh: 8.1,
       importedKwh: 1.2,
     },
+    missing: { solar: false, wallConnector: false, model3: false, modelY: false },
   }
 }
 
-function setDemoBrightness(deviceId, brightness) {
-  const device = DEMO_DEVICES.find((entry) => entry.id === deviceId)
-  if (!device || !device.supportsBrightness || !Number.isFinite(brightness)) return null
-  const next = Math.max(0, Math.min(100, Math.round(brightness)))
-  device.brightness = next
-  device.state = next > 0 ? 'on' : 'off'
-  return { ...device }
+async function loadLiveTeslaPayload() {
+  const snapshot = await loadHaSnapshot()
+  const byId = snapshot.byId
+  const solar = readSolarPayload(byId)
+  const wallConnector = await readWallConnectorPayload(byId)
+  const vehicles = readVehiclePayloads(snapshot)
+  const model3 = vehicles.find((vehicle) => vehicle.model === 'Model 3') || null
+  const modelY = vehicles.find((vehicle) => vehicle.model === 'Model Y') || null
+  const missing = {
+    solar: !solar,
+    wallConnector: !wallConnector,
+    model3: !model3,
+    modelY: !modelY,
+  }
+  const anyLive = Boolean(solar || wallConnector || vehicles.length)
+  const missingNames = [
+    missing.solar ? 'solar inverter' : null,
+    missing.wallConnector ? 'wall connector' : null,
+    missing.model3 ? 'Model 3' : null,
+    missing.modelY ? 'Model Y' : null,
+  ].filter(Boolean)
+
+  return {
+    demo: false,
+    connected: anyLive,
+    reason: anyLive ? (missingNames.length ? 'partial' : 'live') : 'missing',
+    setupHint: anyLive
+      ? missingNames.length
+        ? `Some Tesla entities are missing in Home Assistant: ${missingNames.join(', ')}.`
+        : null
+      : 'No Tesla solar, wall connector, or vehicle entities were found in Home Assistant.',
+    solar: solar?.solar ?? null,
+    wallConnector,
+    vehicles,
+    summary: solar?.summary ?? null,
+    missing,
+  }
+}
+
+function readSolarPayload(byId) {
+  const production = firstState(byId, [
+    'sensor.summit_station_solar_power',
+    findEntityId(byId, (id, entity) => id.startsWith('sensor.') && /solar_power$/.test(id) && !/wall_connector/.test(id)),
+  ])
+  const load = firstState(byId, [
+    'sensor.summit_station_load_power',
+    findEntityId(byId, (id) => id.startsWith('sensor.') && /load_power$/.test(id)),
+  ])
+  const grid = firstState(byId, [
+    'sensor.summit_station_grid_power',
+    findEntityId(byId, (id) => id.startsWith('sensor.') && /grid_power$/.test(id) && !/wall_connector/.test(id)),
+  ])
+  const produced = firstState(byId, [
+    'sensor.summit_station_solar_generated',
+    findEntityId(byId, (id) => /solar_generated$/.test(id)),
+  ])
+  const used = firstState(byId, [
+    'sensor.summit_station_home_usage',
+    findEntityId(byId, (id) => /home_usage$/.test(id) || /load_energy$/.test(id)),
+  ])
+  const exported = firstState(byId, [
+    'sensor.summit_station_grid_exported',
+    findEntityId(byId, (id) => /grid_exported$/.test(id)),
+  ])
+  const imported = firstState(byId, [
+    'sensor.summit_station_grid_imported',
+    findEntityId(byId, (id) => /grid_imported$/.test(id)),
+  ])
+
+  if (![production, load, grid, produced, used, exported, imported].some(Boolean)) return null
+
+  const productionKw = powerKw(production)
+  const homeUsageKw = powerKw(load)
+  const gridFlowKw = powerKw(grid)
+  let gridState = null
+  if (gridFlowKw !== null) {
+    if (gridFlowKw > 0.05) gridState = 'importing'
+    else if (gridFlowKw < -0.05) gridState = 'exporting'
+    else gridState = 'idle'
+  }
+
+  return {
+    solar: {
+      productionKw,
+      homeUsageKw,
+      gridFlowKw,
+      gridState,
+    },
+    summary: {
+      producedKwh: energyKwh(produced),
+      usedKwh: energyKwh(used),
+      exportedKwh: energyKwh(exported),
+      importedKwh: energyKwh(imported),
+    },
+  }
+}
+
+async function readWallConnectorPayload(byId) {
+  const status = firstState(byId, [
+    'sensor.garage_tesla_wall_connector_status',
+    findEntityId(byId, (id, entity) => /wall_connector_status$/.test(id) || /wall connector status/i.test(friendlyName(entity))),
+  ])
+  const power = firstState(byId, [
+    'sensor.garage_tesla_wall_connector_total_power',
+    'sensor.garage_wall_connector_power',
+    findEntityId(byId, (id, entity) => /wall_connector/.test(id) && entity.attributes?.device_class === 'power'),
+  ])
+  const session = firstState(byId, [
+    'sensor.garage_tesla_wall_connector_session_energy',
+    findEntityId(byId, (id) => /wall_connector_session_energy$/.test(id)),
+  ])
+  const lifetime = firstState(byId, [
+    'sensor.garage_tesla_wall_connector_energy',
+    findEntityId(byId, (id, entity) => /wall_connector_energy$/.test(id) && /lifetime/i.test(friendlyName(entity))),
+  ])
+  const vehicle = firstState(byId, [
+    'sensor.garage_wall_connector_vehicle',
+    findEntityId(byId, (id, entity) => /wall_connector_vehicle/.test(id) && !/_2$/.test(id)),
+  ])
+  const connected = firstState(byId, ['binary_sensor.garage_tesla_wall_connector_vehicle_connected'])
+
+  if (![status, power, session, lifetime].some(Boolean)) return null
+
+  const lifetimeKwh = energyKwh(lifetime)
+  const dailyKwh = lifetime ? await deriveDailyFromLifetime(lifetime.entity_id, lifetimeKwh) : null
+  const vehicleName = usableState(vehicle)
+  const connectedOn = connected?.state === 'on'
+
+  return {
+    name: 'Garage Wall Connector',
+    state: usableState(status) || (connectedOn ? 'connected' : connected ? 'not_connected' : null),
+    powerKw: powerKw(power),
+    vehicle: vehicleName && vehicleName !== 'unknown' ? vehicleName : connectedOn ? 'Vehicle connected' : null,
+    sessionKwh: energyKwh(session),
+    dailyKwh,
+    lifetimeKwh,
+  }
+}
+
+function readVehiclePayloads(snapshot) {
+  const teslaDevices = snapshot.devices.filter((device) => String(device.manufacturer || '').toLowerCase() === 'tesla')
+  const vehicles = []
+
+  for (const device of teslaDevices) {
+    const model = String(device.model || '')
+    if (model !== 'Model 3' && model !== 'Model Y') continue
+    const prefix = vehiclePrefix(snapshot, device)
+    if (!prefix) continue
+    vehicles.push(readVehicle(snapshot.byId, device, prefix, model))
+  }
+
+  if (vehicles.length === 0) {
+    for (const [model, hint] of [
+      ['Model 3', 'blue_moon'],
+      ['Model Y', 'spacey'],
+    ]) {
+      const battery = findEntityId(snapshot.byId, (id) => id.includes(hint) && id.endsWith('_battery_level'))
+      if (!battery) continue
+      const prefix = battery.replace(/^sensor\./, '').replace(/_battery_level$/, '')
+      vehicles.push(
+        readVehicle(
+          snapshot.byId,
+          { name_by_user: null, name: hint === 'blue_moon' ? 'Blue Moon' : 'SpaceY' },
+          prefix,
+          model,
+        ),
+      )
+    }
+  }
+
+  return vehicles.sort((a, b) => vehicleSort(a.model) - vehicleSort(b.model))
+}
+
+function vehiclePrefix(snapshot, device) {
+  const registryMatch = snapshot.entities.find((entry) => {
+    const entityId = String(entry.entity_id || '')
+    return (
+      entry.device_id === device.id &&
+      entityId.endsWith('_battery_level') &&
+      !entityId.includes('usable_battery_level') &&
+      !entry.disabled_by &&
+      snapshot.byId[entityId]
+    )
+  })
+  if (registryMatch?.entity_id) {
+    return String(registryMatch.entity_id).replace(/^sensor\./, '').replace(/_battery_level$/, '')
+  }
+  const slug = slugify(device.name_by_user || device.name || '')
+  if (!slug) return null
+  const match = Object.keys(snapshot.byId).find(
+    (id) => id.includes(slug) && id.endsWith('_battery_level') && !id.includes('usable_battery_level'),
+  )
+  return match ? match.replace(/^sensor\./, '').replace(/_battery_level$/, '') : null
+}
+
+function readVehicle(byId, device, prefix, model) {
+  const battery = byId[`sensor.${prefix}_battery_level`]
+  const range = byId[`sensor.${prefix}_battery_range`]
+  const charging = byId[`sensor.${prefix}_charging`]
+  const chargeLimit = byId[`number.${prefix}_charge_limit`]
+  const location = byId[`device_tracker.${prefix}_location`]
+  const climate = byId[`climate.${prefix}_climate`]
+  const inside = byId[`sensor.${prefix}_inside_temperature`]
+  const available = [battery, range, charging, location].some((entity) => usableState(entity))
+  const climateState = usableState(climate)
+  const climateOn = climateState === null ? null : climateState !== 'off'
+  const insideTempF =
+    temperatureF(inside) ??
+    (typeof climate?.attributes?.current_temperature === 'number'
+      ? toFahrenheitOrNull(climate.attributes.current_temperature, climate.attributes.temperature_unit || '°F')
+      : null)
+
+  return {
+    id: `vehicle.${prefix}`,
+    name: device.name_by_user || device.name || model,
+    model,
+    chargePercent: percentOrNull(battery),
+    rangeMiles: distanceMiles(range),
+    chargingState: usableState(charging),
+    chargeLimitPercent: percentOrNull(chargeLimit),
+    location: formatLocation(usableState(location)),
+    climateOn,
+    insideTempF,
+    available,
+  }
+}
+
+async function deriveDailyFromLifetime(entityId, lifetimeKwh) {
+  if (lifetimeKwh === null) return null
+  try {
+    const midnight = startOfDay(new Date())
+    const lookback = new Date(midnight.getTime() - 6 * 60 * 60 * 1000)
+    const path = `/api/history/period/${encodeURIComponent(lookback.toISOString())}?filter_entity_id=${encodeURIComponent(entityId)}&end_time=${encodeURIComponent(midnight.toISOString())}&minimal_response&no_attributes`
+    const history = await haGetJson(path)
+    const series = Array.isArray(history) ? history[0] : null
+    if (!Array.isArray(series) || series.length === 0) return null
+    let midnightValue = null
+    for (const point of series) {
+      const value = energyKwh(point)
+      if (value !== null) midnightValue = value
+    }
+    if (midnightValue === null) return null
+    const daily = lifetimeKwh - midnightValue
+    return daily >= 0 ? daily : lifetimeKwh
+  } catch {
+    return null
+  }
+}
+
+async function loadHaSnapshot() {
+  const [states, registries] = await Promise.all([haGetJson('/api/states'), loadHaRegistries()])
+  if (!Array.isArray(states)) {
+    throw new Error('Home Assistant states unavailable')
+  }
+  const byId = {}
+  for (const state of states) {
+    if (state?.entity_id) byId[state.entity_id] = state
+  }
+  return { states, byId, ...registries }
+}
+
+async function loadHaRegistries() {
+  if (Date.now() - registryCache.at < REGISTRY_TTL_MS && registryCache.entities.length > 0) {
+    return registryCache
+  }
+
+  try {
+    const socket = await openAuthenticatedHaSocket()
+    try {
+      const [areas, devices, entities] = await Promise.all([
+        haWsCommand(socket, 1, 'config/area_registry/list'),
+        haWsCommand(socket, 2, 'config/device_registry/list'),
+        haWsCommand(socket, 3, 'config/entity_registry/list'),
+      ])
+      registryCache = {
+        at: Date.now(),
+        areas: Array.isArray(areas) ? areas : [],
+        devices: Array.isArray(devices) ? devices : [],
+        entities: Array.isArray(entities) ? entities : [],
+      }
+    } finally {
+      socket.removeAllListeners()
+      if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) socket.close()
+    }
+  } catch {
+    if (registryCache.entities.length === 0) {
+      registryCache = { at: Date.now(), areas: [], devices: [], entities: [] }
+    }
+  }
+
+  return registryCache
+}
+
+function haWsCommand(socket, id, type) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      socket.removeListener('message', onMessage)
+      reject(new Error('Home Assistant websocket timed out'))
+    }, 8000)
+
+    function onMessage(raw) {
+      const message = parseJson(raw)
+      if (!message || message.id !== id || message.type !== 'result') return
+      clearTimeout(timer)
+      socket.removeListener('message', onMessage)
+      if (message.success) resolve(message.result)
+      else reject(new Error(message.error?.message || 'Home Assistant websocket request failed'))
+    }
+
+    socket.on('message', onMessage)
+    socket.send(JSON.stringify({ id, type }))
+  })
+}
+
+function discoverLiveDevices(snapshot) {
+  const registryById = new Map(snapshot.entities.map((entry) => [entry.entity_id, entry]))
+  const deviceById = new Map(snapshot.devices.map((entry) => [entry.id, entry]))
+  const areaById = new Map(snapshot.areas.map((entry) => [entry.area_id, entry]))
+  const switchIds = snapshot.states
+    .map((state) => String(state.entity_id || ''))
+    .filter((entityId) => entityId.startsWith('switch.'))
+
+  const devices = []
+  for (const state of snapshot.states) {
+    const entityId = String(state.entity_id || '')
+    const domain = entityId.split('.')[0]
+    if (domain !== 'light' && domain !== 'switch') continue
+    if (!ENTITY_ID_RE.test(entityId)) continue
+
+    const registry = registryById.get(entityId)
+    if (registry?.disabled_by || registry?.hidden_by) continue
+    if (registry?.entity_category === 'config' || registry?.entity_category === 'diagnostic') continue
+    if (String(registry?.platform || '') === 'tesla_fleet') continue
+    if (isIgnoredControl(entityId, friendlyName(state))) continue
+    if (domain === 'switch' && isParentOutlet(entityId, switchIds, registryById)) continue
+
+    const device = registry?.device_id ? deviceById.get(registry.device_id) : null
+    const areaId = registry?.area_id || device?.area_id || inferAreaId(entityId, areaById)
+    const area = areaId ? areaById.get(areaId) : null
+    const name = friendlyName(state) || entityId
+    const supportsBrightness = domain === 'light' && lightSupportsBrightness(state)
+    devices.push({
+      id: entityId,
+      name,
+      kind: deviceKind(domain, entityId, name),
+      room: areaId || 'home',
+      roomName: area?.name || titleCase(areaId || 'Home'),
+      state: state.state === 'on' ? 'on' : 'off',
+      brightness: supportsBrightness ? brightnessPercent(state) : null,
+      supportsBrightness,
+    })
+  }
+
+  devices.sort(
+    (a, b) => roomOrder(a.room) - roomOrder(b.room) || a.roomName.localeCompare(b.roomName) || a.name.localeCompare(b.name),
+  )
+  return devices
+}
+
+function isIgnoredControl(entityId, name) {
+  const haystack = `${entityId} ${name}`.toLowerCase()
+  return (
+    haystack.includes('_led') ||
+    haystack.endsWith(' led') ||
+    haystack.includes('motion sensor') ||
+    haystack.includes('sentry') ||
+    haystack.includes('defrost')
+  )
+}
+
+function isParentOutlet(entityId, switchIds, registryById) {
+  const registry = registryById.get(entityId)
+  return switchIds.some((otherId) => {
+    if (otherId === entityId || !otherId.startsWith(`${entityId}_`)) return false
+    const other = registryById.get(otherId)
+    if (other?.entity_category === 'config' || other?.entity_category === 'diagnostic') return false
+    if (registry?.device_id && other?.device_id && registry.device_id !== other.device_id) return false
+    return true
+  })
+}
+
+function inferAreaId(entityId, areaById) {
+  const objectId = entityId.split('.')[1] || ''
+  for (const areaId of areaById.keys()) {
+    if (objectId === areaId || objectId.startsWith(`${areaId}_`)) return areaId
+  }
+  return null
+}
+
+function deviceKind(domain, entityId, name) {
+  if (domain === 'light') return 'light'
+  const haystack = `${entityId} ${name}`.toLowerCase()
+  if (/plug|outlet|strip|socket|lamp|dewalt|ego|charging wall/.test(haystack)) return 'plug'
+  if (/\blight/.test(haystack)) return 'light'
+  return 'switch'
+}
+
+function lightSupportsBrightness(state) {
+  const modes = state.attributes?.supported_color_modes
+  if (Array.isArray(modes) && modes.some((mode) => mode && mode !== 'onoff')) return true
+  return typeof state.attributes?.brightness === 'number'
+}
+
+function brightnessPercent(state) {
+  const brightness = Number(state.attributes?.brightness)
+  if (!Number.isFinite(brightness)) return state.state === 'on' ? 100 : 0
+  return Math.max(0, Math.min(100, Math.round((brightness / 255) * 100)))
+}
+
+const ROOM_ORDER = [
+  'living_room',
+  'dining_room',
+  'kitchen',
+  'office',
+  'hallway',
+  'garage',
+  'bedroom',
+  'stairway',
+  'patio',
+  'laundry_room',
+  'basement',
+]
+
+function layoutRooms(devices, areas) {
+  const used = []
+  const seen = new Set()
+  for (const device of devices) {
+    if (seen.has(device.room)) continue
+    seen.add(device.room)
+    const area = areas.find((entry) => entry.area_id === device.room)
+    used.push({ id: device.room, name: device.roomName || area?.name || titleCase(device.room) })
+  }
+  used.sort((a, b) => roomOrder(a.id) - roomOrder(b.id) || a.name.localeCompare(b.name))
+  if (used.length === 0) return []
+
+  const columns = used.length <= 2 ? used.length : used.length <= 6 ? 3 : 4
+  const rows = Math.ceil(used.length / columns)
+  const gap = 2
+  const width = (96 - gap * (columns - 1)) / columns
+  const height = (92 - gap * (rows - 1)) / rows
+
+  return used.map((room, index) => {
+    const col = index % columns
+    const row = Math.floor(index / columns)
+    return {
+      id: room.id,
+      name: room.name,
+      x: 2 + col * (width + gap),
+      y: 4 + row * (height + gap),
+      w: width,
+      h: height,
+    }
+  })
+}
+
+function placeDevices(devices, rooms) {
+  const roomById = new Map(rooms.map((room) => [room.id, room]))
+  const grouped = new Map()
+  for (const device of devices) {
+    const list = grouped.get(device.room) || []
+    list.push(device)
+    grouped.set(device.room, list)
+  }
+
+  return devices.map((device) => {
+    const room = roomById.get(device.room)
+    const roomDevices = grouped.get(device.room) || [device]
+    const index = roomDevices.findIndex((entry) => entry.id === device.id)
+    const count = roomDevices.length
+    const cols = Math.min(3, Math.max(1, count))
+    const col = index % cols
+    const row = Math.floor(index / cols)
+    const rows = Math.ceil(count / cols)
+    const x = room ? room.x + ((col + 1) * room.w) / (cols + 1) : 50
+    const y = room ? room.y + 8 + ((row + 1) * Math.max(8, room.h - 10)) / (rows + 1) : 50
+    const { roomName, ...rest } = device
+    return { ...rest, x, y }
+  })
+}
+
+function firstState(byId, candidates) {
+  for (const candidate of candidates) {
+    if (!candidate) continue
+    const state = byId[candidate]
+    if (state) return state
+  }
+  return null
+}
+
+function findEntityId(byId, predicate) {
+  return Object.keys(byId).find((id) => predicate(id, byId[id])) || null
+}
+
+function friendlyName(entity) {
+  return String(entity?.attributes?.friendly_name || entity?.entity_id || '')
+}
+
+function usableState(entity) {
+  const state = entity?.state
+  if (typeof state !== 'string' || state.length === 0) return null
+  if (state === 'unknown' || state === 'unavailable') return null
+  return state
+}
+
+function numericState(entity) {
+  if (!entity) return null
+  return numberOrNull(entity.state)
+}
+
+function powerKw(entity) {
+  const value = numericState(entity)
+  if (value === null) return null
+  const unit = String(entity.attributes?.unit_of_measurement || 'kW').toLowerCase()
+  if (unit === 'w') return value / 1000
+  return value
+}
+
+function energyKwh(entity) {
+  const value = numericState(entity)
+  if (value === null) return null
+  const unit = String(entity.attributes?.unit_of_measurement || 'kWh').toLowerCase()
+  if (unit === 'wh') return value / 1000
+  if (unit === 'mwh') return value * 1000
+  return value
+}
+
+function percentOrNull(entity) {
+  return numericState(entity)
+}
+
+function distanceMiles(entity) {
+  const value = numericState(entity)
+  if (value === null) return null
+  const unit = String(entity.attributes?.unit_of_measurement || 'mi').toLowerCase()
+  if (unit.includes('km')) return value * 0.621371
+  return value
+}
+
+function temperatureF(entity) {
+  const value = numericState(entity)
+  if (value === null) return null
+  return toFahrenheitOrNull(value, entity.attributes?.unit_of_measurement || '°F')
+}
+
+function formatLocation(state) {
+  if (!state) return null
+  if (state === 'home') return 'Home'
+  if (state === 'not_home') return 'Away'
+  return titleCase(state.replace(/_/g, ' '))
+}
+
+function vehicleSort(model) {
+  if (model === 'Model 3') return 0
+  if (model === 'Model Y') return 1
+  return 2
+}
+
+function roomOrder(roomId) {
+  const index = ROOM_ORDER.indexOf(roomId)
+  return index === -1 ? ROOM_ORDER.length : index
+}
+
+function slugify(value) {
+  return String(value || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_|_$/g, '')
+}
+
+function titleCase(value) {
+  return String(value || '')
+    .split(/[_\s]+/)
+    .filter(Boolean)
+    .map((part) => part[0].toUpperCase() + part.slice(1))
+    .join(' ')
+}
+
+function wait(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms))
+}
+
+async function waitForDeviceState(deviceId, expectedState) {
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    await wait(250)
+    try {
+      const state = await haGetJson(`/api/states/${encodeURIComponent(deviceId)}`)
+      if (state?.state === expectedState) return
+    } catch {
+      // Keep polling briefly; the follow-up payload load still reports the latest state.
+    }
+  }
 }
 
 async function loadDailyPayload({ emptyCalendar }) {
@@ -732,6 +1477,501 @@ async function haGetJson(path) {
     throw new Error('Home Assistant request failed')
   }
   return response.json()
+}
+
+async function haCallService(domain, service, data) {
+  const response = await fetch(`${HA_URL}/api/services/${encodeURIComponent(domain)}/${encodeURIComponent(service)}`, {
+    method: 'POST',
+    headers: haHeaders(),
+    body: JSON.stringify(data),
+    signal: AbortSignal.timeout(8000),
+  })
+  if (!response.ok) {
+    throw new Error('Home Assistant service call failed')
+  }
+  return response.json()
+}
+
+function attachAssistVoiceSocket(browserWs) {
+  if (DEMO_MODE) {
+    failVoice(browserWs, 'demo_mode', 'Grok voice needs Home Assistant connected.')
+    return
+  }
+
+  let closed = false
+  let haWs = null
+  let nextHaId = 1
+  let runId = null
+  let handlerId = null
+  let audioEnded = false
+  let ttsStarted = false
+  const pendingAudio = []
+  const waiters = new Map()
+  let haQueue = Promise.resolve()
+
+  sendJson(browserWs, {
+    type: 'voice.status',
+    status: 'connecting',
+    message: 'Connecting to Home Assistant Assist…',
+  })
+
+  browserWs.on('message', (raw, isBinary) => {
+    if (closed) return
+    if (isBinary) {
+      const chunk = toBuffer(raw)
+      if (!chunk.length) return
+      if (handlerId == null) {
+        pendingAudio.push(chunk)
+        return
+      }
+      if (!audioEnded) forwardAudio(chunk)
+      return
+    }
+
+    const message = parseJson(raw)
+    if (message?.type === 'audio.end') {
+      endAudio()
+    }
+  })
+
+  browserWs.on('close', () => {
+    closed = true
+    closeHa()
+  })
+
+  browserWs.on('error', () => {
+    closed = true
+    closeHa()
+  })
+
+  void startAssistRun()
+
+  async function startAssistRun() {
+    const reachable = await pingHomeAssistant()
+    if (closed) return
+    if (!reachable) {
+      failVoice(browserWs, 'ha_unreachable', 'Home Assistant is unreachable. Grok voice needs Assist.')
+      closed = true
+      return
+    }
+
+    try {
+      haWs = await openAuthenticatedHaSocket()
+    } catch (error) {
+      if (closed) return
+      const invalid = error instanceof Error && error.message === 'auth_invalid'
+      failVoice(
+        browserWs,
+        invalid ? 'auth_invalid' : 'ha_unreachable',
+        invalid
+          ? 'Home Assistant rejected the dashboard connection. Grok voice needs Assist.'
+          : 'Home Assistant is unreachable. Grok voice needs Assist.',
+      )
+      closed = true
+      return
+    }
+
+    if (closed) {
+      closeHa()
+      return
+    }
+
+    haWs.on('message', (raw) => {
+      haQueue = haQueue.then(() => handleHaMessage(raw)).catch(() => {})
+    })
+    haWs.on('close', () => {
+      if (closed) return
+      failVoice(browserWs, 'ha_unreachable', 'Home Assistant is unreachable. Grok voice needs Assist.')
+      closed = true
+    })
+    haWs.on('error', () => {
+      if (closed) return
+      failVoice(browserWs, 'ha_unreachable', 'Home Assistant is unreachable. Grok voice needs Assist.')
+      closed = true
+      closeHa()
+    })
+
+    try {
+      const listed = await haRequest('assist_pipeline/pipeline/list')
+      const pipeline = selectPreferredPipeline(listed)
+      if (!pipeline) {
+        failVoice(
+          browserWs,
+          'assist_unavailable',
+          'Home Assistant Assist is not available. Grok voice needs a preferred Assist pipeline.',
+        )
+        closed = true
+        closeHa()
+        return
+      }
+      if (!pipeline.stt_engine || !pipeline.tts_engine || !pipeline.conversation_engine) {
+        failVoice(
+          browserWs,
+          'assist_unavailable',
+          'The preferred Assist pipeline is missing speech-to-text, conversation, or text-to-speech. Grok voice is not available.',
+        )
+        closed = true
+        closeHa()
+        return
+      }
+
+      runId = nextHaId++
+      haWs.send(
+        JSON.stringify({
+          id: runId,
+          type: 'assist_pipeline/run',
+          start_stage: 'stt',
+          end_stage: 'tts',
+          pipeline: pipeline.id,
+          input: { sample_rate: ASSIST_SAMPLE_RATE },
+        }),
+      )
+    } catch {
+      if (closed) return
+      failVoice(
+        browserWs,
+        'assist_unavailable',
+        'Home Assistant Assist is not available. Grok voice could not start.',
+      )
+      closed = true
+      closeHa()
+    }
+  }
+
+  async function handleHaMessage(raw) {
+    if (closed) return
+    const message = parseJson(raw)
+    if (!message || typeof message !== 'object') return
+
+    if (typeof message.id === 'number' && waiters.has(message.id) && message.type === 'result') {
+      const waiter = waiters.get(message.id)
+      waiters.delete(message.id)
+      if (message.success) waiter.resolve(message.result)
+      else waiter.reject(new Error(message.error?.message || 'Home Assistant request failed'))
+      return
+    }
+
+    if (message.id !== runId) return
+
+    if (message.type === 'result' && message.success === false) {
+      failVoice(
+        browserWs,
+        'assist_unavailable',
+        assistErrorMessage(message.error?.code, message.error?.message),
+      )
+      closed = true
+      closeHa()
+      return
+    }
+
+    if (message.type !== 'event' || !message.event || typeof message.event !== 'object') return
+    const event = message.event
+    const data = event.data && typeof event.data === 'object' ? event.data : {}
+
+    if (event.type === 'run-start') {
+      const nextHandler = Number(data.runner_data?.stt_binary_handler_id)
+      if (!Number.isInteger(nextHandler) || nextHandler < 0 || nextHandler > 255) {
+        failVoice(browserWs, 'assist_unavailable', 'Home Assistant Assist did not start a speech session.')
+        closed = true
+        closeHa()
+        return
+      }
+      handlerId = nextHandler
+      sendJson(browserWs, {
+        type: 'voice.status',
+        status: 'listening',
+        message: 'Listening. Speak to Grok.',
+      })
+      while (pendingAudio.length > 0) {
+        forwardAudio(pendingAudio.shift())
+      }
+      return
+    }
+
+    if (event.type === 'stt-vad-end' || event.type === 'stt-end') {
+      endAudio()
+      if (event.type === 'stt-end') {
+        const transcript = typeof data.stt_output?.text === 'string' ? data.stt_output.text : ''
+        sendJson(browserWs, {
+          type: 'voice.status',
+          status: 'thinking',
+          message: transcript ? `Heard: ${transcript}` : 'Working on a reply…',
+          transcript: transcript || null,
+        })
+      }
+      return
+    }
+
+    if (event.type === 'intent-end') {
+      const speech = intentSpeech(data.intent_output)
+      if (speech) {
+        sendJson(browserWs, {
+          type: 'voice.reply',
+          text: speech,
+        })
+      }
+      return
+    }
+
+    if (event.type === 'tts-start') {
+      ttsStarted = true
+      sendJson(browserWs, {
+        type: 'voice.status',
+        status: 'speaking',
+        message: 'Grok is speaking.',
+      })
+      return
+    }
+
+    if (event.type === 'tts-end') {
+      ttsStarted = true
+      try {
+        const clip = await storeTtsClip(data.tts_output)
+        sendJson(browserWs, {
+          type: 'voice.status',
+          status: 'speaking',
+          message: 'Grok is speaking.',
+        })
+        sendJson(browserWs, {
+          type: 'voice.tts',
+          url: `/api/voice/tts/${clip.id}`,
+          mimeType: clip.mimeType,
+        })
+      } catch {
+        failVoice(browserWs, 'tts_failed', 'Assist could not play the spoken reply.')
+        closed = true
+        closeHa()
+      }
+      return
+    }
+
+    if (event.type === 'error') {
+      failVoice(browserWs, event.data?.code || 'assist_error', assistErrorMessage(data.code, data.message))
+      closed = true
+      closeHa()
+      return
+    }
+
+    if (event.type === 'run-end') {
+      if (!ttsStarted) {
+        sendJson(browserWs, { type: 'voice.status', status: 'ended' })
+        if (browserWs.readyState === WebSocket.OPEN) browserWs.close()
+      } else {
+        sendJson(browserWs, { type: 'voice.status', status: 'ended' })
+      }
+      closed = true
+      closeHa()
+    }
+  }
+
+  function haRequest(type, extra = {}) {
+    return new Promise((resolve, reject) => {
+      if (!haWs || haWs.readyState !== WebSocket.OPEN) {
+        reject(new Error('Home Assistant socket is closed'))
+        return
+      }
+      const id = nextHaId++
+      const timer = setTimeout(() => {
+        waiters.delete(id)
+        reject(new Error('Home Assistant request timed out'))
+      }, 8000)
+      waiters.set(id, {
+        resolve: (value) => {
+          clearTimeout(timer)
+          resolve(value)
+        },
+        reject: (error) => {
+          clearTimeout(timer)
+          reject(error)
+        },
+      })
+      haWs.send(JSON.stringify({ id, type, ...extra }))
+    })
+  }
+
+  function forwardAudio(chunk) {
+    if (handlerId == null || !haWs || haWs.readyState !== WebSocket.OPEN || audioEnded) return
+    const frame = Buffer.allocUnsafe(chunk.length + 1)
+    frame[0] = handlerId
+    chunk.copy(frame, 1)
+    haWs.send(frame)
+  }
+
+  function endAudio() {
+    if (audioEnded || handlerId == null || !haWs || haWs.readyState !== WebSocket.OPEN) return
+    audioEnded = true
+    haWs.send(Buffer.from([handlerId]))
+  }
+
+  function closeHa() {
+    for (const waiter of waiters.values()) {
+      waiter.reject(new Error('Home Assistant socket closed'))
+    }
+    waiters.clear()
+    if (!haWs) return
+    haWs.removeAllListeners()
+    if (haWs.readyState === WebSocket.OPEN || haWs.readyState === WebSocket.CONNECTING) {
+      haWs.close()
+    }
+    haWs = null
+  }
+}
+
+function failVoice(browserWs, code, error) {
+  sendJson(browserWs, { type: 'voice.error', code, error })
+  if (browserWs.readyState === WebSocket.OPEN) browserWs.close()
+}
+
+function selectPreferredPipeline(listed) {
+  const pipelines = Array.isArray(listed?.pipelines) ? listed.pipelines : []
+  if (pipelines.length === 0) return null
+  const preferredId = listed?.preferred_pipeline
+  return pipelines.find((pipeline) => pipeline?.id === preferredId) || pipelines[0] || null
+}
+
+function intentSpeech(intentOutput) {
+  const speech = intentOutput?.response?.speech?.plain?.speech
+  return typeof speech === 'string' && speech.trim() ? speech.trim() : null
+}
+
+function assistErrorMessage(code, fallback) {
+  switch (code) {
+    case 'stt-provider-missing':
+    case 'stt-provider-unsupported-metadata':
+    case 'stt-stream-failed':
+      return 'Home Assistant speech-to-text is not available. Grok voice could not start.'
+    case 'stt-no-text-recognized':
+      return 'Assist did not catch any speech. Try again.'
+    case 'intent-agent-not-found':
+    case 'intent-not-supported':
+    case 'intent-failed':
+      return 'The Grok conversation agent is not available in Home Assistant Assist.'
+    case 'tts-not-supported':
+      return 'Home Assistant text-to-speech is not available. Grok voice could not finish.'
+    case 'timeout':
+      return 'Home Assistant Assist timed out.'
+    default:
+      return typeof fallback === 'string' && fallback.trim()
+        ? fallback.trim()
+        : 'Home Assistant Assist could not complete the voice request.'
+  }
+}
+
+async function storeTtsClip(ttsOutput) {
+  const sourceUrl = resolveHaMediaUrl(ttsOutput?.url)
+  if (!sourceUrl) {
+    throw new Error('Missing TTS URL')
+  }
+
+  const response = await fetch(sourceUrl, {
+    headers: { Authorization: `Bearer ${HA_TOKEN}` },
+    signal: AbortSignal.timeout(15000),
+  })
+  if (!response.ok) {
+    throw new Error('TTS fetch failed')
+  }
+
+  const buffer = Buffer.from(await response.arrayBuffer())
+  if (buffer.length === 0 || buffer.length > TTS_MAX_BYTES) {
+    throw new Error('TTS audio is empty or too large')
+  }
+
+  pruneTtsClips()
+  const id = randomUUID()
+  const mimeType =
+    (typeof ttsOutput?.mime_type === 'string' && ttsOutput.mime_type) ||
+    response.headers.get('content-type') ||
+    'audio/mpeg'
+  ttsClips.set(id, {
+    buffer,
+    mimeType,
+    expiresAt: Date.now() + TTS_CLIP_TTL_MS,
+  })
+  return { id, mimeType }
+}
+
+function resolveHaMediaUrl(rawUrl) {
+  if (typeof rawUrl !== 'string' || rawUrl.length === 0) return null
+  try {
+    const resolved = new URL(rawUrl, `${HA_URL}/`)
+    const haOrigin = new URL(HA_URL).origin
+    if (resolved.origin !== haOrigin) return null
+    if (!resolved.pathname.startsWith('/api/')) return null
+    return resolved.toString()
+  } catch {
+    return null
+  }
+}
+
+function pruneTtsClips() {
+  const now = Date.now()
+  for (const [id, clip] of ttsClips) {
+    if (clip.expiresAt < now) ttsClips.delete(id)
+  }
+}
+
+function openAuthenticatedHaSocket() {
+  return new Promise((resolve, reject) => {
+    let settled = false
+    let socket
+    try {
+      socket = new WebSocket(haWebSocketUrl())
+    } catch (error) {
+      reject(error)
+      return
+    }
+
+    const timer = setTimeout(() => {
+      finish(new Error('Home Assistant websocket timed out'))
+    }, 8000)
+
+    const finish = (error, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      if (error) {
+        socket.removeAllListeners()
+        if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
+          socket.close()
+        }
+        reject(error)
+        return
+      }
+      resolve(value)
+    }
+
+    socket.on('message', (raw) => {
+      const message = parseJson(raw)
+      if (!message || typeof message !== 'object') return
+      if (message.type === 'auth_required') {
+        socket.send(JSON.stringify({ type: 'auth', access_token: HA_TOKEN }))
+        return
+      }
+      if (message.type === 'auth_invalid') {
+        finish(new Error('auth_invalid'))
+        return
+      }
+      if (message.type === 'auth_ok') {
+        socket.removeAllListeners()
+        finish(null, socket)
+      }
+    })
+
+    socket.on('error', () => {
+      finish(new Error('Home Assistant websocket failed'))
+    })
+
+    socket.on('close', () => {
+      finish(new Error('Home Assistant websocket closed'))
+    })
+  })
+}
+
+function toBuffer(raw) {
+  if (Buffer.isBuffer(raw)) return raw
+  if (raw instanceof ArrayBuffer) return Buffer.from(raw)
+  if (ArrayBuffer.isView(raw)) return Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength)
+  return Buffer.from(raw)
 }
 
 function attachDemoSocket(browserWs) {

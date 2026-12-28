@@ -13,10 +13,14 @@ type TeslaSectionProps = {
   data: TeslaPayload | null
   error: string | null
   loading: boolean
+  refreshing: boolean
+  onRefresh: () => void
 }
 
-export function TeslaSection({ data, error, loading }: TeslaSectionProps) {
-  const vehicles = [...(data?.vehicles ?? [])].sort((a, b) => vehicleOrder(a.name) - vehicleOrder(b.name))
+export function TeslaSection({ data, error, loading, refreshing, onRefresh }: TeslaSectionProps) {
+  const vehicles = [...(data?.vehicles ?? [])].sort(
+    (a, b) => vehicleOrder(a.model || a.name) - vehicleOrder(b.model || b.name),
+  )
 
   return (
     <section className="flex min-w-0 flex-col gap-2 px-0 pb-1" aria-label="Energy Tesla">
@@ -25,11 +29,23 @@ export function TeslaSection({ data, error, loading }: TeslaSectionProps) {
           <span className="mr-2 text-[11px] font-semibold tracking-[0.22em] text-[#38bdf8] uppercase">Energy</span>
           Tesla
         </h2>
-        {data?.demo ? (
-          <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[11px] font-medium tracking-wide text-amber-300">
-            Demo Tesla
-          </span>
-        ) : null}
+        <div className="flex items-center gap-2">
+          {data?.demo ? (
+            <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[11px] font-medium tracking-wide text-amber-300">
+              Demo Tesla
+            </span>
+          ) : null}
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={loading || refreshing}
+            aria-label="Refresh Tesla energy data"
+            aria-busy={refreshing}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[rgba(56,189,248,0.28)] bg-black/25 text-[#38bdf8] transition hover:border-[#38bdf8]/60 hover:bg-[#38bdf8]/10 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            <RefreshIcon className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
+          </button>
+        </div>
       </div>
 
       {loading ? <p className="text-sm text-slate-400">Loading Tesla data…</p> : null}
@@ -47,13 +63,26 @@ export function TeslaSection({ data, error, loading }: TeslaSectionProps) {
 
       {data?.connected ? (
         <div className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
-          {data.solar ? <SolarInverterCard solar={data.solar} summary={data.summary} /> : null}
-          {data.wallConnector ? <WallConnectorCard wallConnector={data.wallConnector} /> : null}
-          {vehicles.map((vehicle) => (
-            <VehicleCard key={vehicle.id} vehicle={vehicle} />
-          ))}
+          {data.solar ? (
+            <SolarInverterCard solar={data.solar} summary={data.summary} />
+          ) : (
+            <MissingCard title="Solar inverter" detail="No solar inverter entities were found in Home Assistant." />
+          )}
+          {data.wallConnector ? (
+            <WallConnectorCard wallConnector={data.wallConnector} />
+          ) : (
+            <MissingCard title="Wall connector" detail="No wall connector entities were found in Home Assistant." />
+          )}
+          {renderVehicleSlot(vehicles, 'Model 3', data.missing?.model3)}
+          {renderVehicleSlot(vehicles, 'Model Y', data.missing?.modelY)}
+          {vehicles
+            .filter((vehicle) => vehicle.model !== 'Model 3' && vehicle.model !== 'Model Y' && vehicle.name !== 'Model 3' && vehicle.name !== 'Model Y')
+            .map((vehicle) => (
+              <VehicleCard key={vehicle.id} vehicle={vehicle} />
+            ))}
         </div>
       ) : null}
+      {data?.connected && data.setupHint ? <p className="text-xs leading-5 text-slate-500">{data.setupHint}</p> : null}
     </section>
   )
 }
@@ -142,13 +171,35 @@ function WallConnectorCard({ wallConnector }: { wallConnector: TeslaWallConnecto
   )
 }
 
+function renderVehicleSlot(vehicles: TeslaVehicle[], model: string, missing?: boolean) {
+  const vehicle = vehicles.find((entry) => entry.model === model || entry.name === model)
+  if (vehicle) return <VehicleCard key={vehicle.id} vehicle={vehicle} />
+  if (missing === false) return null
+  return <MissingCard key={model} title={model} detail={`No ${model} entities were found in Home Assistant.`} />
+}
+
+function MissingCard({ title, detail }: { title: string; detail: string }) {
+  return (
+    <article className="rounded-2xl border border-dashed border-white/10 bg-[#0b1219] p-3">
+      <h3 className="text-[11px] font-semibold tracking-[0.18em] text-[#38bdf8] uppercase">{title}</h3>
+      <p className="mt-3 text-sm font-medium text-slate-100">Unavailable</p>
+      <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p>
+    </article>
+  )
+}
+
 function VehicleCard({ vehicle }: { vehicle: TeslaVehicle }) {
+  const unavailable = vehicle.available === false
   return (
     <article className="rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#0b1219] p-3">
       <div className="flex items-start justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-slate-100">{vehicle.name}</h3>
-          <p className="text-xs text-slate-500">{vehicle.location ?? 'Location unavailable'}</p>
+          <p className="text-xs text-slate-500">
+            {[vehicle.model, vehicle.location ?? (unavailable ? 'Asleep or unavailable' : 'Location unavailable')]
+              .filter(Boolean)
+              .join(' · ')}
+          </p>
         </div>
         <span className="rounded-full bg-amber-400/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
           {chargingLabel(vehicle.chargingState)}
@@ -183,8 +234,22 @@ function FlowStat({ label, value, detail }: { label: string; value: string; deta
   )
 }
 
+function RefreshIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path
+        d="M20 12a8 8 0 1 1-2.2-5.5"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+      <path d="M20 4.5V9h-4.5" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 function vehicleOrder(name: string): number {
-  if (name === 'Model 3') return 0
-  if (name === 'Model Y') return 1
+  if (name === 'Model 3' || name === 'Blue Moon') return 0
+  if (name === 'Model Y' || name === 'SpaceY') return 1
   return 2
 }
