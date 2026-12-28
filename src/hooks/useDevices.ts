@@ -1,5 +1,11 @@
 import { useEffect, useState } from 'react'
-import { fetchDevices, toggleDevice, type Device, type DeviceRoom } from '../lib/devices'
+import {
+  fetchDevices,
+  setDeviceBrightness,
+  toggleDevice,
+  type Device,
+  type DeviceRoom,
+} from '../lib/devices'
 
 export function useDevices(): {
   rooms: DeviceRoom[]
@@ -8,6 +14,7 @@ export function useDevices(): {
   error: string | null
   loading: boolean
   toggle: (deviceId: string) => Promise<void>
+  setBrightness: (deviceId: string, brightness: number) => Promise<void>
 } {
   const [rooms, setRooms] = useState<DeviceRoom[]>([])
   const [devices, setDevices] = useState<Device[]>([])
@@ -57,5 +64,25 @@ export function useDevices(): {
     }
   }
 
-  return { rooms, devices, demo, error, loading, toggle }
+  const setBrightness = async (deviceId: string, brightness: number) => {
+    const previous = devices
+    const next = Math.max(0, Math.min(100, Math.round(brightness)))
+    setDevices((current) =>
+      current.map((device) =>
+        device.id === deviceId
+          ? { ...device, brightness: next, state: next > 0 ? 'on' : 'off' }
+          : device,
+      ),
+    )
+    try {
+      const payload = await setDeviceBrightness(deviceId, next)
+      setDevices(payload.devices)
+      setError(null)
+    } catch {
+      setDevices(previous)
+      setError('Unable to set that brightness')
+    }
+  }
+
+  return { rooms, devices, demo, error, loading, toggle, setBrightness }
 }

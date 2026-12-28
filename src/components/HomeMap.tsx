@@ -12,8 +12,14 @@ export function HomeMap({ rooms, devices, selectedId, onSelect, onToggle }: Home
   const selected = devices.find((device) => device.id === selectedId) ?? null
 
   return (
-    <div className="relative overflow-hidden rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#081018]">
-      <svg viewBox="0 0 100 100" className="block h-auto w-full" role="img" aria-label="Home map">
+    <div className="flex min-h-[220px] min-w-0 flex-col overflow-hidden rounded-2xl border border-[rgba(56,189,248,0.16)] bg-[#081018] lg:min-h-0">
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="xMidYMid meet"
+        className="block h-auto w-full lg:h-full lg:min-h-0 lg:flex-1"
+        role="img"
+        aria-label="Home map"
+      >
         <rect x="1.5" y="2" width="97" height="96" rx="3" fill="#0b1219" stroke="rgba(56,189,248,0.22)" />
         {rooms.map((room) => (
           <g key={room.id}>
@@ -75,7 +81,7 @@ export function HomeMap({ rooms, devices, selectedId, onSelect, onToggle }: Home
           )
         })}
       </svg>
-      <p className="border-t border-white/5 px-4 py-2.5 text-xs text-slate-400">
+      <p className="border-t border-white/5 px-3 py-0.5 text-[11px] text-slate-400">
         {selected
           ? `${selected.name} is ${selected.state}. Click a marker or control to toggle.`
           : 'Click a marker or control to toggle a light, switch, or plug.'}

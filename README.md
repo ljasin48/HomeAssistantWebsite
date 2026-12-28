@@ -32,11 +32,11 @@ To talk to a real Home Assistant:
 
 The header pill turns green **Connected** when the proxy WebSocket is authenticated. Outdoor weather comes from `weather.forecast_home` when that entity exists, otherwise the first `weather.*` entity, and is shown in °F.
 
-The **Daily** section shows current conditions, hourly and daily forecasts, sunrise and sunset, the next calendar event, and the rest of today’s agenda. Calendar events come from Home Assistant `calendar.*` entities. iCloud calendars are preferred when their entity id or name includes `icloud`, `apple`, or `caldav`. If Home Assistant has no calendar entities, Daily uses demo calendar data and shows how to connect iCloud.
+The **Daily** section shows current conditions with the hourly and daily forecast in one widget, sunrise and sunset, the next calendar event, and the rest of today’s agenda. On a landscape tablet or computer the first row is weather and calendar, and the second row is the home map and quick controls. Calendar events come from Home Assistant `calendar.*` entities. iCloud calendars are preferred when their entity id or name includes `icloud`, `apple`, or `caldav`. If Home Assistant has no calendar entities, Daily uses demo calendar data and shows how to connect iCloud.
 
 To preview the empty agenda while Demo Mode is on, open [http://localhost:5173/?calendar=empty](http://localhost:5173/?calendar=empty).
 
-The **Devices** section shows demo lights, switches, and plugs on an interactive home map. Click a map marker or a control to toggle it. Live Home Assistant device control stays paused while Demo Mode is on.
+The **Devices** section shows demo lights, switches, and plugs on an interactive home map. Click a map marker or a control to toggle it. Dimmable lights also show a brightness slider. Live Home Assistant device control stays paused while Demo Mode is on.
 
 ### Production build on your Mac
 
@@ -104,4 +104,5 @@ The browser talks only to this app:
 - `GET /api/daily` — weather, sun, and today’s calendar for the Daily section
 - `GET /api/devices` — demo lights, switches, plugs, and room map
 - `POST /api/devices/:deviceId/toggle` — toggle a demo device
+- `POST /api/devices/:deviceId/brightness` — set demo brightness for a dimmable light
 - `WS /ws/ha` — authenticated Home Assistant WebSocket proxy

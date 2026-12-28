@@ -43,3 +43,19 @@ body {
 .hourly-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
+
+input[type='range']::-webkit-slider-thumb {
+  appearance: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 999px;
+  background: #f5a623;
+}
+
+input[type='range']::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #f5a623;
+}

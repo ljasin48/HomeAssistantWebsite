@@ -48,17 +48,18 @@ const DEMO_ROOMS = [
 ]
 
 const DEMO_DEVICES = [
-  { id: 'light.living_room', name: 'Living Room Lights', kind: 'light', room: 'living', state: 'on', x: 22, y: 24 },
-  { id: 'light.kitchen', name: 'Kitchen Lights', kind: 'light', room: 'kitchen', state: 'off', x: 74, y: 22 },
-  { id: 'switch.kitchen_plug', name: 'Coffee Plug', kind: 'plug', room: 'kitchen', state: 'on', x: 86, y: 36 },
-  { id: 'switch.office', name: 'Office Switch', kind: 'switch', room: 'office', state: 'off', x: 18, y: 64 },
-  { id: 'light.bedroom', name: 'Bedroom Lamp', kind: 'light', room: 'bedroom', state: 'on', x: 51, y: 64 },
-  { id: 'switch.garage_plug', name: 'Garage Plug', kind: 'plug', room: 'garage', state: 'off', x: 83, y: 64 },
-  { id: 'light.porch', name: 'Porch Light', kind: 'light', room: 'porch', state: 'off', x: 50, y: 89 },
+  { id: 'light.living_room', name: 'Living Room Lights', kind: 'light', room: 'living', state: 'on', brightness: 80, supportsBrightness: true, x: 22, y: 24 },
+  { id: 'light.kitchen', name: 'Kitchen Lights', kind: 'light', room: 'kitchen', state: 'off', brightness: 70, supportsBrightness: true, x: 74, y: 22 },
+  { id: 'switch.kitchen_plug', name: 'Coffee Plug', kind: 'plug', room: 'kitchen', state: 'on', brightness: null, supportsBrightness: false, x: 86, y: 36 },
+  { id: 'switch.office', name: 'Office Switch', kind: 'switch', room: 'office', state: 'off', brightness: null, supportsBrightness: false, x: 18, y: 64 },
+  { id: 'light.bedroom', name: 'Bedroom Lamp', kind: 'light', room: 'bedroom', state: 'on', brightness: 55, supportsBrightness: true, x: 51, y: 64 },
+  { id: 'switch.garage_plug', name: 'Garage Plug', kind: 'plug', room: 'garage', state: 'off', brightness: null, supportsBrightness: false, x: 83, y: 64 },
+  { id: 'light.porch', name: 'Porch Light', kind: 'light', room: 'porch', state: 'off', brightness: null, supportsBrightness: false, x: 50, y: 89 },
 ]
 
 const app = express()
 app.disable('x-powered-by')
+app.use(express.json())
 
 app.get('/api/health', async (_req, res) => {
   if (DEMO_MODE) {
@@ -139,6 +140,17 @@ app.post('/api/devices/:deviceId/toggle', (req, res) => {
   res.json({ device, devices: loadDevicesPayload().devices })
 })
 
+app.post('/api/devices/:deviceId/brightness', (req, res) => {
+  const deviceId = String(req.params.deviceId || '')
+  const brightness = Number(req.body?.brightness)
+  const device = setDemoBrightness(deviceId, brightness)
+  if (!device) {
+    res.status(404).json({ error: 'Device not found or brightness is not supported' })
+    return
+  }
+  res.json({ device, devices: loadDevicesPayload().devices })
+})
+
 if (existsSync(DIST)) {
   app.use(express.static(DIST, { index: false, maxAge: '1h' }))
   app.get(/^(?!\/api\/|\/ws\/).*/, (req, res, next) => {
@@ -196,6 +208,20 @@ function toggleDemoDevice(deviceId) {
   const device = DEMO_DEVICES.find((entry) => entry.id === deviceId)
   if (!device) return null
   device.state = device.state === 'on' ? 'off' : 'on'
+  if (device.supportsBrightness) {
+    if (device.state === 'on' && (!device.brightness || device.brightness <= 0)) {
+      device.brightness = 100
+    }
+  }
+  return { ...device }
+}
+
+function setDemoBrightness(deviceId, brightness) {
+  const device = DEMO_DEVICES.find((entry) => entry.id === deviceId)
+  if (!device || !device.supportsBrightness || !Number.isFinite(brightness)) return null
+  const next = Math.max(0, Math.min(100, Math.round(brightness)))
+  device.brightness = next
+  device.state = next > 0 ? 'on' : 'off'
   return { ...device }
 }
 

@@ -15,6 +15,8 @@ export type Device = {
   kind: DeviceKind
   room: string
   state: 'on' | 'off'
+  brightness: number | null
+  supportsBrightness: boolean
   x: number
   y: number
 }
@@ -39,6 +41,23 @@ export async function toggleDevice(deviceId: string): Promise<DevicesPayload> {
   })
   if (!response.ok) {
     throw new Error(`Unable to toggle ${deviceId}`)
+  }
+  const payload = (await response.json()) as { devices: Device[] }
+  return {
+    demo: true,
+    rooms: [],
+    devices: payload.devices,
+  }
+}
+
+export async function setDeviceBrightness(deviceId: string, brightness: number): Promise<DevicesPayload> {
+  const response = await fetch(`/api/devices/${encodeURIComponent(deviceId)}/brightness`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ brightness }),
+  })
+  if (!response.ok) {
+    throw new Error(`Unable to set brightness for ${deviceId}`)
   }
   const payload = (await response.json()) as { devices: Device[] }
   return {
