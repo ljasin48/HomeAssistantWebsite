@@ -30,7 +30,11 @@ To talk to a real Home Assistant:
 3. Set `HA_URL` if Home Assistant is not at `http://10.0.4.70:8123`.
 4. Restart `npm run dev`.
 
-The header pill turns green **Connected** when the proxy WebSocket is authenticated. Outdoor weather comes from `weather.forecast_home` and is shown in °F.
+The header pill turns green **Connected** when the proxy WebSocket is authenticated. Outdoor weather comes from `weather.forecast_home` when that entity exists, otherwise the first `weather.*` entity, and is shown in °F.
+
+The **Daily** section shows current conditions, hourly and daily forecasts, sunrise and sunset, the next calendar event, and the rest of today’s agenda. Calendar events come from Home Assistant `calendar.*` entities. iCloud calendars are preferred when their entity id or name includes `icloud`, `apple`, or `caldav`. If Home Assistant has no calendar entities, Daily uses demo calendar data and shows how to connect iCloud.
+
+To preview the empty agenda while Demo Mode is on, open [http://localhost:5173/?calendar=empty](http://localhost:5173/?calendar=empty).
 
 ### Production build on your Mac
 
@@ -72,11 +76,21 @@ If Home Assistant is served over HTTPS, the browser may block an HTTP iframe. In
 
 ## Environment
 
-| Variable   | Default                  | Purpose                                      |
-| ---------- | ------------------------ | -------------------------------------------- |
-| `HA_URL`   | `http://10.0.4.70:8123`  | Home Assistant base URL                      |
-| `HA_TOKEN` | empty                    | Long-lived token. Empty enables Demo Mode    |
-| `PORT`     | `3000`                   | Node server port                             |
+| Variable               | Default                  | Purpose                                                                 |
+| ---------------------- | ------------------------ | ----------------------------------------------------------------------- |
+| `HA_URL`               | `http://10.0.4.70:8123`  | Home Assistant base URL                                                 |
+| `HA_TOKEN`             | empty                    | Long-lived token. Empty enables Demo Mode                               |
+| `HA_CALENDAR_ENTITIES` | empty                    | Optional comma-separated `calendar.*` ids. Empty auto-discovers calendars |
+| `PORT`                 | `3000`                   | Node server port                                                        |
+
+### iCloud calendar
+
+Do not put Apple credentials in this dashboard. Connect calendars in Home Assistant, then let Summit Station read the resulting `calendar.*` entities:
+
+1. **Apple iCloud integration** (Home Assistant 2026.10+): Settings → Devices & services → Add integration → Apple iCloud. Sign in with the Apple Account and approve two-factor authentication. Each iCloud calendar becomes a read-only `calendar.*` entity.
+2. **CalDAV**: create an app-specific password at [account.apple.com](https://account.apple.com), then add the CalDAV integration with URL `https://caldav.icloud.com/`, the iCloud email, and that app-specific password.
+
+After either path, restart is not required for Home Assistant; restart `npm run dev` only if you change `.env`. Optional: set `HA_CALENDAR_ENTITIES=calendar.home,calendar.work` to pin specific calendars.
 
 ## API
 
@@ -84,4 +98,6 @@ The browser talks only to this app:
 
 - `GET /api/health` — Demo Mode vs live, and whether Home Assistant is reachable
 - `GET /api/state/:entityId` — one entity state, fetched server-side
+- `GET /api/weather` — discovered weather entity plus hourly and daily forecasts
+- `GET /api/daily` — weather, sun, and today’s calendar for the Daily section
 - `WS /ws/ha` — authenticated Home Assistant WebSocket proxy

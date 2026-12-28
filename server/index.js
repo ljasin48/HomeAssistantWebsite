@@ -16,13 +16,22 @@ const HA_TOKEN = (process.env.HA_TOKEN || '').trim()
 const PORT = Number(process.env.PORT || 3000)
 const DEMO_MODE = HA_TOKEN.length === 0
 const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/i
+const PREFERRED_WEATHER_ENTITY = 'weather.forecast_home'
+const CONFIGURED_CALENDARS = parseEntityList(process.env.HA_CALENDAR_ENTITIES)
+const ICLOUD_SETUP_HINT =
+  'Add iCloud calendars in Home Assistant with the Apple iCloud integration, or CalDAV at https://caldav.icloud.com/. Calendar entities then appear automatically. Optional: set HA_CALENDAR_ENTITIES to pin specific calendar.* ids.'
 
 const DEMO_WEATHER = {
-  entity_id: 'weather.forecast_home',
+  entity_id: PREFERRED_WEATHER_ENTITY,
   state: 'partlycloudy',
   attributes: {
     temperature: 72,
     temperature_unit: '°F',
+    humidity: 48,
+    wind_speed: 8,
+    wind_speed_unit: 'mph',
+    pressure: 30.12,
+    pressure_unit: 'inHg',
     friendly_name: 'Forecast Home',
   },
   last_changed: new Date().toISOString(),
@@ -61,7 +70,7 @@ app.get('/api/state/:entityId', async (req, res) => {
 
   if (DEMO_MODE) {
     if (entityId === DEMO_WEATHER.entity_id) {
-      res.json(DEMO_WEATHER)
+      res.json(withFreshTimestamps(DEMO_WEATHER))
       return
     }
     res.status(404).json({ error: 'Entity not available in Demo Mode' })
@@ -69,25 +78,31 @@ app.get('/api/state/:entityId', async (req, res) => {
   }
 
   try {
-    const response = await fetch(`${HA_URL}/api/states/${encodeURIComponent(entityId)}`, {
-      headers: haHeaders(),
-      signal: AbortSignal.timeout(8000),
-    })
-
-    if (response.status === 404) {
+    const data = await haGetJson(`/api/states/${encodeURIComponent(entityId)}`)
+    if (data === null) {
       res.status(404).json({ error: 'Entity not found' })
       return
     }
-
-    if (!response.ok) {
-      res.status(502).json({ error: 'Home Assistant request failed' })
-      return
-    }
-
-    const data = await response.json()
     res.json(data)
   } catch {
     res.status(502).json({ error: 'Home Assistant unreachable' })
+  }
+})
+
+app.get('/api/weather', async (_req, res) => {
+  try {
+    res.json(await loadWeatherPayload())
+  } catch {
+    res.status(502).json({ error: 'Unable to load weather' })
+  }
+})
+
+app.get('/api/daily', async (req, res) => {
+  const emptyCalendar = String(req.query.calendar || '') === 'empty'
+  try {
+    res.json(await loadDailyPayload({ emptyCalendar }))
+  } catch {
+    res.status(502).json({ error: 'Unable to load daily dashboard data' })
   }
 })
 
@@ -136,6 +151,442 @@ server.listen(PORT, '0.0.0.0', () => {
   console.log(`Summit Station listening on http://0.0.0.0:${PORT} · ${mode} · ${serving}`)
 })
 
+async function loadDailyPayload({ emptyCalendar }) {
+  const weather = await loadWeatherPayload()
+  const sun = await loadSunPayload()
+  const calendar = await loadCalendarPayload({ emptyCalendar })
+  return {
+    mode: DEMO_MODE ? 'demo' : 'live',
+    weather,
+    sun,
+    calendar,
+  }
+}
+
+async function loadWeatherPayload() {
+  if (DEMO_MODE) {
+    return demoWeatherPayload()
+  }
+
+  try {
+    const discovered = await discoverWeatherEntity()
+    if (!discovered) {
+      return {
+        ...demoWeatherPayload(),
+        demo: true,
+        available: false,
+        entityId: null,
+        source: 'demo',
+      }
+    }
+
+    const unit = String(discovered.attributes?.temperature_unit ?? '°F')
+    const hourly = await loadForecast(discovered.entity_id, 'hourly', discovered)
+    const daily = await loadForecast(discovered.entity_id, 'daily', discovered)
+
+    return {
+      demo: false,
+      available: true,
+      source: 'home-assistant',
+      entityId: discovered.entity_id,
+      entity: discovered,
+      temperatureUnit: unit,
+      current: currentFromEntity(discovered),
+      hourly,
+      daily,
+    }
+  } catch {
+    return {
+      ...demoWeatherPayload(),
+      demo: true,
+      available: false,
+      source: 'demo',
+    }
+  }
+}
+
+async function loadSunPayload() {
+  if (DEMO_MODE) {
+    return demoSunPayload()
+  }
+
+  try {
+    const sun = await haGetJson('/api/states/sun.sun')
+    if (!sun) return { ...demoSunPayload(), demo: true, available: false }
+    return {
+      demo: false,
+      available: true,
+      sunrise: stringOrNull(sun.attributes?.next_rising),
+      sunset: stringOrNull(sun.attributes?.next_setting),
+      state: sun.state || null,
+    }
+  } catch {
+    return { ...demoSunPayload(), demo: true, available: false }
+  }
+}
+
+async function loadCalendarPayload({ emptyCalendar }) {
+  if (DEMO_MODE) {
+    return demoCalendarPayload({ empty: emptyCalendar, reason: 'demo-mode' })
+  }
+
+  try {
+    const calendars = await haGetJson('/api/calendars')
+    if (!Array.isArray(calendars) || calendars.length === 0) {
+      return demoCalendarPayload({
+        empty: false,
+        reason: 'no-calendar-entities',
+        connected: false,
+      })
+    }
+
+    const selected = selectCalendars(calendars)
+    const { start, end } = todayRange()
+    const events = []
+
+    for (const calendar of selected.entities) {
+      const entityId = String(calendar.entity_id || '')
+      if (!ENTITY_ID_RE.test(entityId)) continue
+      const path = `/api/calendars/${encodeURIComponent(entityId)}?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`
+      const rawEvents = await haGetJson(path)
+      if (!Array.isArray(rawEvents)) continue
+      for (const event of rawEvents) {
+        const normalized = normalizeCalendarEvent(event, calendar)
+        if (normalized) events.push(normalized)
+      }
+    }
+
+    events.sort((a, b) => a.start.localeCompare(b.start) || a.summary.localeCompare(b.summary))
+
+    return {
+      demo: false,
+      connected: true,
+      source: selected.source,
+      reason: selected.source === 'icloud' ? 'icloud' : 'home-assistant',
+      entities: selected.entities.map((calendar) => ({
+        entityId: calendar.entity_id,
+        name: calendar.name || calendar.entity_id,
+      })),
+      events,
+      setupHint: selected.source === 'icloud' ? null : ICLOUD_SETUP_HINT,
+    }
+  } catch {
+    return demoCalendarPayload({
+      empty: false,
+      reason: 'calendar-unreachable',
+      connected: false,
+    })
+  }
+}
+
+async function discoverWeatherEntity() {
+  const preferred = await haGetJson(`/api/states/${encodeURIComponent(PREFERRED_WEATHER_ENTITY)}`)
+  if (preferred?.entity_id) return preferred
+
+  const states = await haGetJson('/api/states')
+  if (!Array.isArray(states)) return null
+  return states.find((entity) => String(entity.entity_id || '').startsWith('weather.')) || null
+}
+
+async function loadForecast(entityId, type, entity) {
+  try {
+    const response = await fetch(`${HA_URL}/api/services/weather/get_forecasts?return_response`, {
+      method: 'POST',
+      headers: haHeaders(),
+      body: JSON.stringify({ entity_id: entityId, type }),
+      signal: AbortSignal.timeout(8000),
+    })
+    if (response.ok) {
+      const payload = await response.json()
+      const forecast = payload?.service_response?.[entityId]?.forecast
+      if (Array.isArray(forecast) && forecast.length > 0) {
+        return forecast.map((entry) => normalizeForecast(entry, entity, type))
+      }
+    }
+  } catch {
+    // Fall through to entity attributes when the service is unavailable.
+  }
+
+  const attributeForecast = entity?.attributes?.forecast
+  if (Array.isArray(attributeForecast)) {
+    return attributeForecast.map((entry) => normalizeForecast(entry, entity, type))
+  }
+  return []
+}
+
+function selectCalendars(calendars) {
+  const normalized = calendars
+    .map((calendar) => ({
+      entity_id: String(calendar.entity_id || ''),
+      name: String(calendar.name || calendar.entity_id || ''),
+    }))
+    .filter((calendar) => ENTITY_ID_RE.test(calendar.entity_id))
+
+  if (CONFIGURED_CALENDARS.length > 0) {
+    const pinned = normalized.filter((calendar) => CONFIGURED_CALENDARS.includes(calendar.entity_id))
+    if (pinned.length > 0) {
+      return {
+        source: pinned.some(isIcloudCalendar) ? 'icloud' : 'home-assistant',
+        entities: pinned,
+      }
+    }
+  }
+
+  const icloud = normalized.filter(isIcloudCalendar)
+  if (icloud.length > 0) {
+    return { source: 'icloud', entities: icloud }
+  }
+
+  return { source: 'home-assistant', entities: normalized }
+}
+
+function isIcloudCalendar(calendar) {
+  const haystack = `${calendar.entity_id} ${calendar.name}`.toLowerCase()
+  return haystack.includes('icloud') || haystack.includes('apple') || haystack.includes('caldav')
+}
+
+function normalizeCalendarEvent(event, calendar) {
+  if (!event || typeof event !== 'object') return null
+  const start = readEventStamp(event.start)
+  const end = readEventStamp(event.end)
+  if (!start) return null
+
+  return {
+    id: `${calendar.entity_id}:${start.iso}:${event.summary || 'event'}`,
+    summary: String(event.summary || 'Untitled event'),
+    start: start.iso,
+    end: end?.iso || start.iso,
+    allDay: start.allDay,
+    location: event.location ? String(event.location) : null,
+    calendar: calendar.name || calendar.entity_id,
+    entityId: calendar.entity_id,
+  }
+}
+
+function readEventStamp(value) {
+  if (!value) return null
+  if (typeof value === 'string') {
+    return { iso: value, allDay: /^\d{4}-\d{2}-\d{2}$/.test(value) }
+  }
+  if (value.dateTime) return { iso: String(value.dateTime), allDay: false }
+  if (value.date) return { iso: String(value.date), allDay: true }
+  return null
+}
+
+function normalizeForecast(entry, entity, type) {
+  const unit = String(entity?.attributes?.temperature_unit ?? '')
+  return {
+    datetime: entry.datetime || null,
+    condition: entry.condition || entity?.state || 'unknown',
+    temperatureF: toFahrenheitOrNull(entry.temperature, unit),
+    templowF: toFahrenheitOrNull(entry.templow, unit),
+    precipitationProbability:
+      typeof entry.precipitation_probability === 'number' ? entry.precipitation_probability : null,
+    humidity: typeof entry.humidity === 'number' ? entry.humidity : null,
+    windSpeed: typeof entry.wind_speed === 'number' ? entry.wind_speed : null,
+    type,
+  }
+}
+
+function currentFromEntity(entity) {
+  const unit = String(entity.attributes?.temperature_unit ?? '')
+  const windUnit = String(entity.attributes?.wind_speed_unit ?? '')
+  return {
+    condition: entity.state || 'unknown',
+    temperatureF: toFahrenheitOrNull(entity.attributes?.temperature, unit),
+    humidity: numberOrNull(entity.attributes?.humidity),
+    windSpeedMph: toMphOrNull(entity.attributes?.wind_speed, windUnit),
+    friendlyName: entity.attributes?.friendly_name || entity.entity_id,
+  }
+}
+
+function demoWeatherPayload() {
+  const entity = withFreshTimestamps(DEMO_WEATHER)
+  return {
+    demo: true,
+    available: true,
+    source: 'demo',
+    entityId: entity.entity_id,
+    entity,
+    temperatureUnit: '°F',
+    current: currentFromEntity(entity),
+    hourly: demoHourlyForecast(),
+    daily: demoDailyForecast(),
+  }
+}
+
+function demoSunPayload() {
+  const sunrise = new Date()
+  sunrise.setHours(7, 18, 0, 0)
+  const sunset = new Date()
+  sunset.setHours(16, 42, 0, 0)
+  return {
+    demo: true,
+    available: true,
+    sunrise: sunrise.toISOString(),
+    sunset: sunset.toISOString(),
+    state: new Date() < sunset && new Date() > sunrise ? 'above_horizon' : 'below_horizon',
+  }
+}
+
+function demoCalendarPayload({ empty, reason, connected = false }) {
+  return {
+    demo: true,
+    connected,
+    source: 'demo',
+    reason,
+    entities: [{ entityId: 'calendar.demo', name: 'Demo Calendar' }],
+    events: empty ? [] : demoCalendarEvents(),
+    setupHint: ICLOUD_SETUP_HINT,
+  }
+}
+
+function demoHourlyForecast() {
+  const conditions = ['partlycloudy', 'cloudy', 'sunny', 'partlycloudy', 'rainy', 'cloudy']
+  const start = new Date()
+  start.setMinutes(0, 0, 0)
+  return Array.from({ length: 12 }, (_, index) => {
+    const when = new Date(start.getTime() + index * 60 * 60 * 1000)
+    const hour = when.getHours()
+    const night = hour < 7 || hour >= 17
+    return {
+      datetime: when.toISOString(),
+      condition: night && conditions[index % conditions.length] === 'sunny' ? 'clear-night' : conditions[index % conditions.length],
+      temperatureF: 68 + Math.round(Math.sin(index / 2) * 4) - (night ? 3 : 0),
+      templowF: null,
+      precipitationProbability: index % 5 === 4 ? 40 : 10,
+      humidity: 46 + (index % 4),
+      windSpeed: 6 + (index % 3),
+      type: 'hourly',
+    }
+  })
+}
+
+function demoDailyForecast() {
+  const conditions = ['partlycloudy', 'sunny', 'rainy', 'cloudy', 'snowy', 'partlycloudy', 'sunny']
+  const start = new Date()
+  start.setHours(12, 0, 0, 0)
+  return Array.from({ length: 7 }, (_, index) => {
+    const when = new Date(start.getTime() + index * 24 * 60 * 60 * 1000)
+    return {
+      datetime: when.toISOString(),
+      condition: conditions[index],
+      temperatureF: 74 - index,
+      templowF: 61 - Math.floor(index / 2),
+      precipitationProbability: conditions[index] === 'rainy' || conditions[index] === 'snowy' ? 60 : 15,
+      humidity: 50,
+      windSpeed: 9,
+      type: 'daily',
+    }
+  })
+}
+
+function demoCalendarEvents() {
+  const now = new Date()
+  const events = [
+    demoEvent('all-day', 'House systems check', startOfDay(now), endOfDay(now), true, 'Summit Station'),
+    demoEvent('standup', 'Site standup', addMinutes(now, 75), addMinutes(now, 105), false, 'Office'),
+    demoEvent('pickup', 'School pickup', addMinutes(now, 195), addMinutes(now, 225), false, 'North gate'),
+    demoEvent('dinner', 'Family dinner', addMinutes(now, 330), addMinutes(now, 390), false, 'Home'),
+  ]
+  return events.filter((event) => new Date(event.end).getTime() > now.getTime() || event.allDay)
+}
+
+function demoEvent(id, summary, start, end, allDay, location) {
+  return {
+    id: `calendar.demo:${id}`,
+    summary,
+    start: allDay ? toDateStamp(start) : start.toISOString(),
+    end: allDay ? toDateStamp(end) : end.toISOString(),
+    allDay,
+    location,
+    calendar: 'Demo Calendar',
+    entityId: 'calendar.demo',
+  }
+}
+
+function todayRange() {
+  const start = startOfDay(new Date())
+  const end = new Date(start)
+  end.setDate(end.getDate() + 1)
+  return { start: start.toISOString(), end: end.toISOString() }
+}
+
+function startOfDay(date) {
+  const next = new Date(date)
+  next.setHours(0, 0, 0, 0)
+  return next
+}
+
+function endOfDay(date) {
+  const next = startOfDay(date)
+  next.setDate(next.getDate() + 1)
+  return next
+}
+
+function addMinutes(date, minutes) {
+  return new Date(date.getTime() + minutes * 60 * 1000)
+}
+
+function toDateStamp(date) {
+  const year = date.getFullYear()
+  const month = String(date.getMonth() + 1).padStart(2, '0')
+  const day = String(date.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+function withFreshTimestamps(entity) {
+  const now = new Date().toISOString()
+  return { ...entity, last_changed: now, last_updated: now }
+}
+
+function toFahrenheitOrNull(value, unit) {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(numeric)) return null
+  const normalized = String(unit || '').trim().toLowerCase()
+  if (normalized.includes('f')) return numeric
+  if (!normalized) return numeric
+  return (numeric * 9) / 5 + 32
+}
+
+function toMphOrNull(value, unit) {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  if (!Number.isFinite(numeric)) return null
+  const normalized = String(unit || '').trim().toLowerCase()
+  if (!normalized || normalized.includes('mph')) return numeric
+  if (normalized.includes('km')) return numeric * 0.621371
+  if (normalized.includes('m/s')) return numeric * 2.23694
+  return numeric
+}
+
+function numberOrNull(value) {
+  const numeric = typeof value === 'number' ? value : Number(value)
+  return Number.isFinite(numeric) ? numeric : null
+}
+
+function stringOrNull(value) {
+  return typeof value === 'string' && value.length > 0 ? value : null
+}
+
+function parseEntityList(value) {
+  return String(value || '')
+    .split(',')
+    .map((item) => item.trim())
+    .filter((item) => ENTITY_ID_RE.test(item))
+}
+
+async function haGetJson(path) {
+  const response = await fetch(`${HA_URL}${path}`, {
+    headers: haHeaders(),
+    signal: AbortSignal.timeout(8000),
+  })
+  if (response.status === 404) return null
+  if (!response.ok) {
+    throw new Error('Home Assistant request failed')
+  }
+  return response.json()
+}
+
 function attachDemoSocket(browserWs) {
   sendJson(browserWs, { type: 'proxy_status', status: 'demo' })
 
@@ -148,7 +599,7 @@ function attachDemoSocket(browserWs) {
         id: message.id,
         type: 'result',
         success: true,
-        result: [DEMO_WEATHER],
+        result: [withFreshTimestamps(DEMO_WEATHER)],
       })
       return
     }

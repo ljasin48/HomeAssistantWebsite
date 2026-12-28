@@ -37,3 +37,13 @@ export async function fetchEntityState(entityId: string): Promise<HaEntityState>
   }
   return response.json() as Promise<HaEntityState>
 }
+
+export async function fetchWeatherEntity(): Promise<HaEntityState> {
+  const response = await fetch('/api/weather')
+  if (!response.ok) {
+    throw new Error('Unable to load weather')
+  }
+  const payload = (await response.json()) as { entity?: HaEntityState | null }
+  if (payload.entity) return payload.entity
+  return fetchEntityState(WEATHER_ENTITY_ID)
+}

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import {
-  fetchEntityState,
   fetchHealth,
+  fetchWeatherEntity,
   websocketUrl,
   WEATHER_ENTITY_ID,
   type ConnectionStatus,
@@ -46,7 +46,7 @@ export function useHaConnection(): {
 
     const loadWeather = async () => {
       try {
-        const entity = await fetchEntityState(WEATHER_ENTITY_ID)
+        const entity = await fetchWeatherEntity()
         if (!cancelled) setWeatherEntity(entity)
       } catch {
         if (!cancelled && demoRef.current) {
@@ -96,9 +96,10 @@ export function useHaConnection(): {
         }
 
         if (message.type === 'result' && message.success && Array.isArray(message.result)) {
-          const weather = (message.result as HaEntityState[]).find(
-            (entity) => entity.entity_id === WEATHER_ENTITY_ID,
-          )
+          const states = message.result as HaEntityState[]
+          const weather =
+            states.find((entity) => entity.entity_id === WEATHER_ENTITY_ID) ??
+            states.find((entity) => entity.entity_id.startsWith('weather.'))
           if (weather && !cancelled) setWeatherEntity(weather)
           return
         }
@@ -106,8 +107,9 @@ export function useHaConnection(): {
         if (
           message.type === 'event' &&
           message.event?.event_type === 'state_changed' &&
-          message.event.data?.entity_id === WEATHER_ENTITY_ID &&
-          message.event.data.new_state
+          message.event.data?.new_state &&
+          (message.event.data.entity_id === WEATHER_ENTITY_ID ||
+            String(message.event.data.entity_id || '').startsWith('weather.'))
         ) {
           setWeatherEntity(message.event.data.new_state)
         }

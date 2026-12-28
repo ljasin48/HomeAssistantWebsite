@@ -25,3 +25,21 @@ body {
 #root {
   min-height: 100vh;
 }
+
+.hourly-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.35) transparent;
+}
+
+.hourly-scroll::-webkit-scrollbar {
+  height: 6px;
+}
+
+.hourly-scroll::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.35);
+  border-radius: 999px;
+}
+
+.hourly-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}

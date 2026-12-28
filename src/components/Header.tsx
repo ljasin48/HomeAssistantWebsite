@@ -17,7 +17,7 @@ const STATUS_COPY: Record<ConnectionStatus, string> = {
 
 export function Header({ status, weather, clock }: HeaderProps) {
   return (
-    <header className="flex flex-col gap-3 border-b border-[rgba(56,189,248,0.16)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-7">
+    <header className="flex min-w-0 flex-col gap-3 border-b border-[rgba(56,189,248,0.16)] px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-7">
       <div className="flex min-w-0 items-center justify-between gap-3 sm:justify-start sm:gap-4">
         <h1 className="text-[13px] font-semibold tracking-[0.18em] text-[#38bdf8] uppercase sm:text-base sm:tracking-[0.28em]">
           Summit Station
