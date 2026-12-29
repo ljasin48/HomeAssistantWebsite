@@ -36,7 +36,7 @@ The **Daily** section is the top row: calendar, weather, and the Ecobee thermost
 
 To preview the empty agenda while Demo Mode is on, open [http://localhost:5173/?calendar=empty](http://localhost:5173/?calendar=empty).
 
-The **Devices** section shows the Summit Station floorplans — Main, Upstairs, and Basement — beside quick controls. Click **Edit map** to drag Home Assistant entities onto the current floor, move or delete markers, then Save. Layouts are stored in `data/layout.json`. Click a light, switch, or fan marker to toggle it. Dimmable lights also show a brightness slider. Rooms come from Home Assistant areas when those exist. Diagnostic and config entities, such as device LEDs, stay hidden. If `HA_TOKEN` is empty, Devices stays in Demo Mode. If Home Assistant is connected but no matching devices exist, the section shows an empty live state.
+The **Devices** section shows the Summit Station floorplans — Main, Upstairs, and Basement — beside quick controls. Click **Edit map** to drag Home Assistant entities onto the current floor, move or delete markers, then Save. Layouts are stored in `data/layout.json`. Quick Controls order and hidden devices are stored in `data/quick-controls.json`, so every browser that uses the same server sees the same list. A browser that still has an older local list copies it to the server once if the server has none. Hidden Quick Controls are also hidden on the map. Click a light, switch, or fan marker to toggle it. Dimmable lights also show a brightness slider. Rooms come from Home Assistant areas when those exist. Diagnostic and config entities, such as device LEDs, stay hidden. If `HA_TOKEN` is empty, Devices stays in Demo Mode. If Home Assistant is connected but no matching devices exist, the section shows an empty live state.
 
 The **Energy Tesla** section sits under Devices and shows the solar inverter, wall connector, Model 3, and Model Y from Home Assistant. The solar inverter groups live flow and today’s totals as Solar, Home, and Grid. Wall connector daily energy is derived from lifetime energy since local midnight when Home Assistant has no daily sensor. Missing widgets stay visible and marked unavailable. To preview the disconnected state, open [http://localhost:5173/?tesla=missing](http://localhost:5173/?tesla=missing).
 
@@ -115,6 +115,10 @@ The browser talks only to this app:
 - `GET /api/state/:entityId` — one entity state, fetched server-side
 - `GET /api/weather` — discovered weather entity plus hourly and daily forecasts
 - `GET /api/daily` — weather, sun, and the next 3 upcoming calendar events for the Daily section
+- `GET /api/layout` — saved floorplan markers and rotation from `data/layout.json`
+- `PUT /api/layout` — save the floorplan layout
+- `GET /api/quick-controls` — shared Quick Controls order and hidden devices from `data/quick-controls.json`
+- `PUT /api/quick-controls` — save the shared Quick Controls list
 - `GET /api/devices` — live Home Assistant lights, switches, plugs, and room map, or demo devices when `HA_TOKEN` is empty
 - `POST /api/devices/:deviceId/toggle` — toggle a light, switch, or plug
 - `POST /api/devices/:deviceId/brightness` — set brightness for a dimmable light

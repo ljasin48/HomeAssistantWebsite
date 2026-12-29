@@ -24,6 +24,7 @@ const SERVICE_RE = /^[a-z0-9_]+$/i
 const FLOOR_IDS = new Set(['main', 'upper', 'basement'])
 const DATA_DIR = join(ROOT, 'data')
 const LAYOUT_FILE = join(DATA_DIR, 'layout.json')
+const QUICK_CONTROLS_FILE = join(DATA_DIR, 'quick-controls.json')
 const ttsClips = new Map()
 const PREFERRED_WEATHER_ENTITY = 'weather.forecast_home'
 const PREFERRED_CLIMATE_ENTITY = 'climate.living_room_thermostat'
@@ -225,6 +226,20 @@ app.put('/api/layout', (req, res) => {
   }
   writeLayout(layout)
   res.json(layout)
+})
+
+app.get('/api/quick-controls', (_req, res) => {
+  res.json(readQuickControls())
+})
+
+app.put('/api/quick-controls', (req, res) => {
+  const prefs = normalizeQuickControls(req.body)
+  if (!prefs) {
+    res.status(400).json({ error: 'Invalid quick controls' })
+    return
+  }
+  writeQuickControls(prefs)
+  res.json({ saved: true, ids: prefs.ids })
 })
 
 app.get('/api/weather', async (_req, res) => {
@@ -3583,6 +3598,39 @@ function readLayout() {
 function writeLayout(layout) {
   mkdirSync(DATA_DIR, { recursive: true })
   writeFileSync(LAYOUT_FILE, `${JSON.stringify(layout, null, 2)}\n`)
+}
+
+function readQuickControls() {
+  try {
+    if (!existsSync(QUICK_CONTROLS_FILE)) return { saved: false, ids: null }
+    const prefs = normalizeQuickControls(JSON.parse(readFileSync(QUICK_CONTROLS_FILE, 'utf8')))
+    if (!prefs) return { saved: false, ids: null }
+    return { saved: true, ids: prefs.ids }
+  } catch {
+    return { saved: false, ids: null }
+  }
+}
+
+function writeQuickControls(prefs) {
+  mkdirSync(DATA_DIR, { recursive: true })
+  writeFileSync(QUICK_CONTROLS_FILE, `${JSON.stringify({ ids: prefs.ids }, null, 2)}\n`)
+}
+
+function normalizeQuickControls(input) {
+  if (!input || typeof input !== 'object') return null
+  if (input.ids === null) return { ids: null }
+  if (!Array.isArray(input.ids) || input.ids.length > 200) return null
+  const ids = []
+  const seen = new Set()
+  for (const id of input.ids) {
+    if (typeof id !== 'string') return null
+    const clean = id.trim()
+    if (!clean || clean.length > 80) return null
+    if (seen.has(clean)) continue
+    seen.add(clean)
+    ids.push(clean)
+  }
+  return { ids }
 }
 
 function normalizeLayout(input) {
