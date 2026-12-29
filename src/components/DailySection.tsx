@@ -89,6 +89,9 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
   const tone = weatherTone(condition)
   const mood = weatherCardMood(condition)
   const hourlyItems = hourlyWithSunEvents(weather.hourly, sun.sunrise, sun.sunset)
+  const today = weather.daily[0]
+  const todayHigh = today?.temperatureF ?? null
+  const todayLow = today?.templowF ?? null
 
   return (
     <article
@@ -103,9 +106,15 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
             <WeatherIcon condition={condition} className={`h-6 w-6 ${tone}`} />
           </IconChip>
           <div>
-            <p className="text-2xl font-semibold tracking-tight text-slate-50 tabular-nums lg:text-3xl">
-              {formatTemperatureF(weather.current.temperatureF)}
-            </p>
+            <div className="flex items-center gap-2">
+              <p className="text-2xl font-semibold tracking-tight text-slate-50 tabular-nums lg:text-3xl">
+                {formatTemperatureF(weather.current.temperatureF)}
+              </p>
+              <div className="flex flex-col text-[11px] leading-4 tabular-nums text-slate-200" data-today-high-low="">
+                <span data-today-high={todayHigh ?? ''}>High {formatTemperatureF(todayHigh)}</span>
+                <span data-today-low={todayLow ?? ''}>Low {formatTemperatureF(todayLow)}</span>
+              </div>
+            </div>
             <p className={`text-xs font-medium ${tone}`}>{formatCondition(condition)}</p>
           </div>
         </div>
