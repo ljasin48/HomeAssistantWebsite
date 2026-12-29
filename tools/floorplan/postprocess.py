@@ -1,4 +1,4 @@
-"""Clean generated floor SVGs: full solid porch, relocated basement mechanical door."""
+"""Clean generated floor SVGs: solid porch, basement mechanical door, no room labels or rear-patio dashes."""
 import re
 from pathlib import Path
 
@@ -23,6 +23,23 @@ def stroke_line(x1, y1, x2, y2, width=2.2, dash=None):
     )
 
 
+def strip_room_labels(svg):
+    return '\n'.join(
+        line for line in svg.splitlines()
+        if not re.search(r'<text\b[^>]*class="(?:rn|rs)"', line)
+    )
+
+
+def is_rear_patio_dash(d, box):
+    minx, miny, maxx, maxy = box
+    # Short dashed ticks that stick out of the dining-room rear wall.
+    if maxx - minx > 2 or maxy - miny < 6:
+        return False
+    if miny < 270 or maxy > 300:
+        return False
+    return (310 <= minx <= 314) or (634 <= minx <= 638)
+
+
 def edit_main(svg):
     kept = []
     for raw in svg.splitlines():
@@ -38,6 +55,8 @@ def edit_main(svg):
         minx, miny, maxx, maxy = box
         w, h = maxx - minx, maxy - miny
 
+        if is_rear_patio_dash(d, box):
+            continue
         # Vertical divider that currently cuts through the front porch.
         if abs(minx - 867.64) < 0.2 and abs(maxx - 867.64) < 0.2 and miny > 1120 and maxy > 1300:
             continue
@@ -65,8 +84,10 @@ def edit_main(svg):
         stroke_line(1101.62, 1128.95, 1101.62, 1313.04, 2.4),
         '</g>',
     ]
-    text = '\n'.join(kept)
-    return text.replace('</g>\n<text', '</g>\n' + '\n'.join(porch) + '\n<text', 1)
+    text = strip_room_labels('\n'.join(kept))
+    if 'class="porch-outline"' not in text:
+        text = text.replace('</svg>', '\n'.join(porch) + '\n</svg>', 1)
+    return text
 
 
 def edit_basement(svg):
@@ -114,14 +135,17 @@ def edit_basement(svg):
         f'stroke="{CYAN}" stroke-width="1.6" stroke-linecap="round"/>',
         '</g>',
     ]
-    text = '\n'.join(kept)
-    return text.replace('</g>\n<text', '</g>\n' + '\n'.join(door) + '\n<text', 1)
+    text = strip_room_labels('\n'.join(kept))
+    if 'class="mechanical-door"' not in text:
+        text = text.replace('</svg>', '\n'.join(door) + '\n</svg>', 1)
+    return text
 
 
+# Tight crops around the house drawing. Compass chrome and room labels are omitted.
 VIEWBOXES = {
-    'main.svg': '200 250 980 1360',
-    'upper.svg': '280 150 1040 1140',
-    'basement.svg': '300 160 1000 1170',
+    'main.svg': '222 256 896 1120',
+    'upper.svg': '314 171 884 864',
+    'basement.svg': '344 184 884 861',
 }
 
 
@@ -140,7 +164,7 @@ def process(directory):
     upper = directory / 'upper.svg'
     main.write_text(crop_viewbox(edit_main(main.read_text()), VIEWBOXES['main.svg']))
     basement.write_text(crop_viewbox(edit_basement(basement.read_text()), VIEWBOXES['basement.svg']))
-    upper.write_text(crop_viewbox(upper.read_text(), VIEWBOXES['upper.svg']))
+    upper.write_text(crop_viewbox(strip_room_labels(upper.read_text()), VIEWBOXES['upper.svg']))
 
 
 if __name__ == '__main__':

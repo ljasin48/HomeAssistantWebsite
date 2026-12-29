@@ -126,14 +126,14 @@ def marker(fr, sx, sy, kind, color, lines, entities, label_pos='right', gap=None
     out.append('</g>')
     return '\n'.join(out)
 
-def room_label(fr, sx, sy, name, dims=None, sub=None, anchor='middle', size=19):
+def room_label(fr, sx, sy, name, dims=None, sub=None, anchor='middle', size=34):
     # Step 2 maps use a single room name. Subtitles and dimensions are ignored.
     x, y = fr(sx, sy)
     return f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}" class="rn" style="font-size:{size}px">{esc(name)}</text>'
 
 def small_label(fr, sx, sy, text, anchor='middle', cls='rs'):
     x, y = fr(sx, sy)
-    return f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}" class="{cls}">{esc(text)}</text>'
+    return f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}" class="{cls}" style="font-size:22px">{esc(text)}</text>'
 
 def poly(fr, pts, fill, opacity, stroke=None, dash=None, sw=1.5):
     q = [fr(x, y) for x, y in pts]
@@ -164,8 +164,8 @@ def defs():
   <stop offset="1" stop-color="#060b10"/>
 </radialGradient>
 <style>
-  .rn {{ font-family: {FONT}; font-weight: 600; letter-spacing: 3.2px; fill: #9fd3e3; }}
-  .rs {{ font-family: {FONT}; font-weight: 500; letter-spacing: 2px; fill: {SLATE}; font-size: 13px; }}
+  .rn {{ font-family: {FONT}; font-weight: 600; letter-spacing: 2.4px; fill: #9fd3e3; font-size: 34px; }}
+  .rs {{ font-family: {FONT}; font-weight: 500; letter-spacing: 2px; fill: {SLATE}; font-size: 22px; }}
   .rd {{ font-family: {FONT2}; font-weight: 400; letter-spacing: 0.6px; fill: {DIM}; font-size: 12.5px; }}
   .dl {{ font-family: {FONT2}; font-weight: 500; fill: #d7e6ee; font-size: 14px; paint-order: stroke; stroke: #060b10; stroke-width: 4px; stroke-linejoin: round; }}
   .tt {{ font-family: {FONT}; font-weight: 600; letter-spacing: 6px; fill: #67e8f9; }}
@@ -182,16 +182,6 @@ def header(W, title, subtitle):
     return (f'<g><rect x="48" y="40" width="6" height="46" fill="{CYAN}"/>'
             f'<text x="70" y="66" class="tt" style="font-size:32px">{esc(title)}</text>'
             f'<text x="72" y="90" class="ts" style="font-size:15px">{esc(subtitle)}</text></g>')
-
-def compass(cx_, cy_):
-    # front is at the bottom of the drawing
-    return f'''<g transform="translate({cx_} {cy_})">
-  <circle r="30" fill="#0b1219" stroke="{CYAN}" stroke-opacity="0.6" stroke-width="1.5"/>
-  <path d="M0 -22 L7 4 L0 0 L-7 4 Z" fill="#1e4a5a"/>
-  <path d="M0 24 L7 -2 L0 2 L-7 -2 Z" fill="{CYAN}"/>
-  <text x="0" y="-36" text-anchor="middle" class="rs" style="font-size:12px">BACK</text>
-  <text x="0" y="50" text-anchor="middle" class="rn" style="font-size:15px; fill:{CYAN}">FRONT</text>
-</g>'''
 
 def legend(x, y):
     items = [(AMBER, 'Lights / switches'), (CYAN, 'Media / climate / sensors'), (GREEN, 'Tesla energy')]

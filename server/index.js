@@ -3568,7 +3568,7 @@ function applyDemoService(domain, service, entityId) {
 }
 
 function emptyLayout() {
-  return { floors: { main: [], upper: [], basement: [] } }
+  return { rotation: 0, floors: { main: [], upper: [], basement: [] } }
 }
 
 function readLayout() {
@@ -3598,7 +3598,8 @@ function normalizeLayout(input) {
       floors[floor].push(clean)
     }
   }
-  return { floors }
+  const rotation = input.rotation === 90 || input.rotation === 180 || input.rotation === 270 ? input.rotation : 0
+  return { rotation, floors }
 }
 
 function normalizeMarker(marker) {

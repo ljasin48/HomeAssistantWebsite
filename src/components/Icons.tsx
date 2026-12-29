@@ -271,8 +271,116 @@ export function RoomIcon({ className }: IconProps) {
   )
 }
 
+export function PencilIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M14.2 5.4 18.6 9.8M5 19l1.1-4.1L16.4 4.6a1.6 1.6 0 0 1 2.3 0l.7.7a1.6 1.6 0 0 1 0 2.3L9.1 17.9 5 19Z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  )
+}
+
+export function PlusIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M12 5.5v13M5.5 12h13" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function EyeOffIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M4.2 12s2.8-5.4 7.8-5.4c1.5 0 2.8.4 4 1.1M19.8 12s-1.1 2.2-3.1 3.7M9.6 9.7A3.2 3.2 0 0 0 12 15.2c.7 0 1.3-.2 1.8-.6"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinecap="round"
+      />
+      <path d="M5 19 19 5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function ChevronUpIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M6.5 14.2 12 8.8l5.5 5.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function ChevronDownIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M6.5 9.8 12 15.2l5.5-5.4" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function GripIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="9" cy="7.5" r="1.15" fill="currentColor" />
+      <circle cx="15" cy="7.5" r="1.15" fill="currentColor" />
+      <circle cx="9" cy="12" r="1.15" fill="currentColor" />
+      <circle cx="15" cy="12" r="1.15" fill="currentColor" />
+      <circle cx="9" cy="16.5" r="1.15" fill="currentColor" />
+      <circle cx="15" cy="16.5" r="1.15" fill="currentColor" />
+    </svg>
+  )
+}
+
+export function FanIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="12" r="1.6" fill="currentColor" />
+      <path d="M12 10.2c-.4-2.4-2.2-5.4.4-6.4 2.2-.8 2.8 2.4 1.6 4.6" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M13.6 13.2c2.2.8 5.6.6 5.2 3.2-.3 2.2-3.4 1.4-5.2-.4" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M10.4 13.4c-1.4 2-4.8 3.8-4.2 6.2.6 2.2 3.6-.2 5-2.6" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function ThermometerIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path
+        d="M10 13.4V6.2a2 2 0 1 1 4 0v7.2a3.4 3.4 0 1 1-4 0Z"
+        stroke="currentColor"
+        strokeWidth="1.7"
+        strokeLinejoin="round"
+      />
+      <path d="M12 8.2v6.1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <circle cx="12" cy="16.6" r="1.35" fill="currentColor" />
+    </svg>
+  )
+}
+
+export function RotateIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M7.2 7.4A6.6 6.6 0 1 1 5.8 14" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M7.4 3.8v4.2H3.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
 export function deviceKindIcon(kind: 'light' | 'switch' | 'plug', className?: string) {
   if (kind === 'light') return <LightIcon className={className} />
   if (kind === 'plug') return <PlugIcon className={className} />
+  return <SwitchIcon className={className} />
+}
+
+export function mapMarkerIcon(kind: string, className?: string) {
+  if (kind === 'light') return <LightIcon className={className} />
+  if (kind === 'plug') return <PlugIcon className={className} />
+  if (kind === 'fan') return <FanIcon className={className} />
+  if (kind === 'climate') return <ThermometerIcon className={className} />
   return <SwitchIcon className={className} />
 }
