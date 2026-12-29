@@ -13,7 +13,13 @@ import {
   type ForecastPoint,
 } from '../lib/daily'
 import { formatTemperatureF } from '../lib/weather'
+import { useCrypto } from '../hooks/useCrypto'
+import { useNews } from '../hooks/useNews'
+import { useStocks } from '../hooks/useStocks'
+import { CryptoWidget } from './CryptoWidget'
 import { EcobeeWidget } from './EcobeeWidget'
+import { NewsWidget } from './NewsWidget'
+import { StocksWidget } from './StocksWidget'
 import {
   CalendarIcon,
   ClockIcon,
@@ -59,12 +65,16 @@ export function DailySection({
   onClimateHvacMode,
   onClimateFanMode,
 }: DailySectionProps) {
-  return (
-    <section className="flex min-h-0 min-w-0 flex-col gap-2" aria-label="Daily">
-      {loading ? <p className="text-sm text-slate-400">Loading daily conditions…</p> : null}
-      {error ? <p className="text-sm text-rose-300">{error}</p> : null}
+  const stocks = useStocks()
+  const news = useNews()
+  const crypto = useCrypto()
 
-      <div className="grid min-w-0 items-stretch gap-2 lg:grid-cols-[minmax(0,0.92fr)_minmax(0,1.18fr)_minmax(240px,0.9fr)]">
+  return (
+    <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden" aria-label="Daily">
+      {loading ? <p className="shrink-0 text-sm text-slate-400">Loading daily conditions…</p> : null}
+      {error ? <p className="shrink-0 text-sm text-rose-300">{error}</p> : null}
+
+      <div className="grid min-h-0 min-w-0 flex-1 items-stretch gap-2 overflow-hidden grid-cols-[minmax(0,0.92fr)_minmax(0,1.18fr)_minmax(220px,0.9fr)]">
         {data ? <CalendarPanel data={data} /> : <article className="dash-card min-h-[12rem] p-3" />}
         {data ? <WeatherForecastPanel data={data} /> : <article className="dash-card min-h-[12rem] p-3" />}
         <EcobeeWidget
@@ -76,6 +86,26 @@ export function DailySection({
           onPreset={onClimatePreset}
           onHvacMode={onClimateHvacMode}
           onFanMode={onClimateFanMode}
+        />
+      </div>
+
+      <div className="grid min-h-0 min-w-0 flex-1 items-stretch gap-2 overflow-hidden grid-cols-[minmax(0,0.92fr)_minmax(0,1.18fr)_minmax(220px,0.9fr)]">
+        <NewsWidget data={news.data} error={news.error} loading={news.loading} tab={news.tab} onTab={news.setTab} />
+        <StocksWidget
+          data={stocks.data}
+          error={stocks.error}
+          loading={stocks.loading}
+          range={stocks.range}
+          onRange={stocks.setRange}
+          onSaveTickers={stocks.saveTickers}
+        />
+        <CryptoWidget
+          data={crypto.data}
+          error={crypto.error}
+          loading={crypto.loading}
+          range={crypto.range}
+          onRange={crypto.setRange}
+          onSaveCoins={crypto.saveCoins}
         />
       </div>
     </section>
@@ -95,7 +125,7 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
 
   return (
     <article
-      className={`dash-card flex h-full min-w-0 flex-col p-3 ${weatherCardClass(condition)}`}
+      className={`dash-card flex h-full min-h-0 min-w-0 flex-col overflow-hidden p-3 ${weatherCardClass(condition)}`}
       aria-label="Weather"
       data-weather={mood}
       data-condition={condition}
@@ -139,7 +169,7 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
         <p className="mt-1 text-[11px] text-slate-500 lg:hidden">{weather.current.friendlyName}</p>
       )}
 
-      <div className="hourly-scroll mt-2 flex max-w-full gap-1.5 overflow-x-auto pb-1">
+      <div className="hourly-scroll mt-2 flex max-w-full shrink-0 gap-1.5 overflow-x-auto pb-1">
         {hourlyItems.length === 0 ? (
           <p className="text-sm text-slate-400">Hourly forecast unavailable</p>
         ) : (
@@ -153,7 +183,7 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
         )}
       </div>
 
-      <ul className="mt-1.5 divide-y divide-white/5">
+      <ul className="mt-1.5 min-h-0 flex-1 overflow-hidden divide-y divide-white/5">
         {weather.daily.length === 0 ? (
           <li className="py-1.5 text-sm text-slate-400">Daily forecast unavailable</li>
         ) : (
@@ -188,7 +218,7 @@ function CalendarPanel({ data }: { data: DailyPayload }) {
   const empty = upcoming.length === 0
 
   return (
-    <article className="dash-card flex h-full min-w-0 flex-col p-3">
+    <article className="dash-card flex h-full min-h-0 min-w-0 flex-col overflow-hidden p-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <IconChip tone="violet" size="sm">

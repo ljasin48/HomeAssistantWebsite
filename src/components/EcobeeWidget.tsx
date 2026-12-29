@@ -65,7 +65,7 @@ export function EcobeeWidget({
   return (
     <article
       ref={cardRef}
-      className={`dash-card relative flex h-full min-w-0 flex-col overflow-visible p-3 ${activityClass}`}
+      className={`dash-card relative flex h-full min-h-0 min-w-0 flex-col overflow-visible p-3 ${activityClass}`}
       aria-label="Ecobee thermostat"
       data-activity={activity}
     >

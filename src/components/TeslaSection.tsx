@@ -142,8 +142,8 @@ export function TeslaSection({ data, error, loading, refreshing, onRefresh }: Te
   }
 
   return (
-    <section className="flex min-w-0 flex-col gap-2 px-0 pb-1" aria-label="Energy Tesla">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden" aria-label="Energy Tesla">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h2 className="flex items-center gap-2 text-base font-semibold text-slate-100 lg:text-lg">
             <IconChip tone="green" size="sm">
@@ -211,7 +211,7 @@ export function TeslaSection({ data, error, loading, refreshing, onRefresh }: Te
       ) : null}
 
       {data?.connected ? (
-        <div className="grid min-w-0 gap-2 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid min-h-0 min-w-0 flex-1 gap-2 overflow-hidden grid-cols-2 grid-rows-2">
           {data.solar ? (
             <SolarInverterCard solar={data.solar} totals={periodTotals} period={period} />
           ) : (
@@ -271,7 +271,7 @@ function SolarInverterCard({
 
   return (
     <article
-      className={`dash-card p-3 ${glow > 0 ? 'solar-producing' : ''}`}
+      className={`dash-card flex h-full min-h-0 flex-col overflow-hidden p-2.5 ${glow > 0 ? 'solar-producing' : ''}`}
       style={{ '--solar-glow': glow } as CSSProperties}
       data-producing={glow > 0 ? 'true' : 'false'}
       data-solar-glow={glow.toFixed(3)}
@@ -290,7 +290,7 @@ function SolarInverterCard({
       <p className="mt-1.5 text-[11px] text-slate-400">
         {panelCount} panels · {capacityKw.toFixed(1)} kW capacity
       </p>
-      <div className="mt-2 grid gap-2">
+      <div className="mt-2 grid min-h-0 flex-1 gap-1.5">
         <EnergyGroup title="Solar" icon={<SolarIcon className="h-3.5 w-3.5" />} tone="yellow" columns={3} row="solar">
           <GroupMetric label="Producing" value={formatKw(solar.productionKw)} accent={producing ? 'text-yellow-200' : undefined} />
           <GroupMetric label={periodEnergyLabel(period)} value={formatLifetimeKwh(totals?.producedKwh ?? null)} />
@@ -359,7 +359,7 @@ function EnergyGroup({
     cyan: 'text-sky-300',
   }
   return (
-    <section className="dash-tile px-2.5 py-2" data-solar-row={row}>
+    <section className="dash-tile px-2 py-1.5" data-solar-row={row}>
       <h4 className={`flex items-center gap-1.5 text-[10px] font-semibold tracking-[0.16em] uppercase ${titles[tone]}`}>
         {icon}
         {title}
@@ -404,7 +404,7 @@ function WallConnectorCard({
     (period === 'day' ? wallConnector.dailyKwh : period === 'total' ? wallConnector.lifetimeKwh : null)
   return (
     <article
-      className={`dash-card p-3 ${glow > 0 ? 'wall-providing' : ''}`}
+      className={`dash-card flex h-full min-h-0 flex-col overflow-hidden p-2.5 ${glow > 0 ? 'wall-providing' : ''}`}
       style={{ '--wall-glow': glow } as CSSProperties}
       data-providing={glow > 0 ? 'true' : 'false'}
       data-wall-glow={glow.toFixed(3)}
@@ -499,7 +499,7 @@ function renderVehicleSlot(
 
 function MissingCard({ title, detail }: { title: string; detail: string }) {
   return (
-    <article className="dash-card border-dashed p-3">
+    <article className="dash-card flex h-full min-h-0 flex-col overflow-hidden border-dashed p-2.5">
       <h3 className="text-[11px] font-semibold tracking-[0.18em] text-slate-400 uppercase">{title}</h3>
       <p className="mt-3 text-sm font-medium text-slate-100">Unavailable</p>
       <p className="mt-1 text-xs leading-5 text-slate-500">{detail}</p>
@@ -543,7 +543,7 @@ function VehicleCard({
   const [draftLimit, setDraftLimit] = useState<number | null>(null)
   const shownLimit = draftLimit ?? limit
   return (
-    <article className="dash-card p-3">
+    <article className="dash-card flex h-full min-h-0 flex-col overflow-hidden p-2.5">
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 items-start gap-2">
           <IconChip tone={charging ? 'green' : 'cyan'} size="sm">

@@ -74,8 +74,8 @@ export function DevicesSection({
   }
 
   return (
-    <section className="flex min-h-0 min-w-0 flex-col gap-1.5" aria-label="Devices">
-      <div className="flex flex-wrap items-center justify-between gap-2">
+    <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-1.5 overflow-hidden" aria-label="Devices">
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-base font-semibold text-slate-100 lg:text-lg">
           <IconChip tone="amber" size="sm">
             <DevicesIcon className="h-3.5 w-3.5" />
@@ -106,7 +106,7 @@ export function DevicesSection({
         </p>
       ) : null}
 
-      <div className="grid min-h-0 min-w-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]">
+      <div className="grid min-h-0 min-w-0 flex-1 gap-2 overflow-hidden grid-cols-[minmax(0,1.15fr)_minmax(260px,0.85fr)]">
         <FloorplanPanel
           devices={devices}
           visibleDeviceIds={visibleDeviceIds}
@@ -115,7 +115,7 @@ export function DevicesSection({
           onBrightness={onBrightness}
         />
 
-        <article className="dash-card flex min-h-0 min-w-0 flex-col p-3">
+        <article className="dash-card flex min-h-0 min-w-0 flex-col overflow-hidden p-3">
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <IconChip tone="amber" size="sm">
@@ -207,7 +207,7 @@ export function DevicesSection({
 
           <ul
             className={`mt-2 grid min-h-0 flex-1 grid-cols-1 gap-1.5 overflow-y-auto ${
-              editing ? '' : 'lg:grid-cols-2'
+              editing ? '' : 'grid-cols-2'
             }`}
           >
             {quickControls.visibleDevices.length === 0 ? (

@@ -308,7 +308,7 @@ export function FloorplanPanel({
   const imageHeight = mapSize ? (sideways ? mapSize.width : mapSize.height) : undefined
 
   return (
-    <div className="dash-card flex min-h-[280px] min-w-0 flex-col overflow-hidden p-2 lg:min-h-0">
+    <div className="dash-card flex h-full min-h-0 min-w-0 flex-col overflow-hidden p-2">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <div className="flex rounded-full border border-[rgba(56,189,248,0.16)] bg-black/20 p-1">
           {FLOORS.map((item) => (

@@ -33,7 +33,7 @@ export function Header({ status, weather, clock, voiceActive, onVoiceClick }: He
   const longDate = formatLongDate(now)
 
   return (
-    <header className="flex min-w-0 flex-col gap-2 border-b border-white/8 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 lg:gap-4 lg:px-4">
+    <header className="flex min-w-0 shrink-0 items-center justify-between gap-3 border-b border-white/8 px-3 py-1.5">
       <div className="flex min-w-0 items-center justify-between gap-3 sm:justify-start sm:gap-3 lg:gap-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <IconChip tone="cyan" size="sm">

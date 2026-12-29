@@ -371,6 +371,24 @@ export function RotateIcon({ className }: IconProps) {
   )
 }
 
+export function ChartIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <path d="M4.5 18.5h15" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+      <path d="M6.5 14.5 10 10l3.2 3.2 4.8-6.2" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+export function NewsIcon({ className }: IconProps) {
+  return (
+    <svg className={className} viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <rect x="4.2" y="5" width="15.6" height="14" rx="2" stroke="currentColor" strokeWidth="1.7" />
+      <path d="M8 9h8M8 12.2h8M8 15.4h5" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+    </svg>
+  )
+}
+
 export function deviceKindIcon(kind: 'light' | 'switch' | 'plug', className?: string) {
   if (kind === 'light') return <LightIcon className={className} />
   if (kind === 'plug') return <PlugIcon className={className} />

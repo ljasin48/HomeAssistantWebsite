@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
 import { WebSocketServer, WebSocket } from 'ws'
+import { registerTodayRoutes } from './today.js'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
 const ROOT = resolve(__dirname, '..')
@@ -249,6 +250,8 @@ app.get('/api/weather', async (_req, res) => {
     res.status(502).json({ error: 'Unable to load weather' })
   }
 })
+
+registerTodayRoutes(app)
 
 app.get('/api/daily', async (req, res) => {
   const emptyCalendar = String(req.query.calendar || '') === 'empty'
