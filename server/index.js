@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import express from 'express'
@@ -20,6 +20,10 @@ const ASSIST_SAMPLE_RATE = 16000
 const TTS_CLIP_TTL_MS = 60_000
 const TTS_MAX_BYTES = 5 * 1024 * 1024
 const ENTITY_ID_RE = /^[a-z0-9_]+\.[a-z0-9_]+$/i
+const SERVICE_RE = /^[a-z0-9_]+$/i
+const FLOOR_IDS = new Set(['main', 'upper', 'basement'])
+const DATA_DIR = join(ROOT, 'data')
+const LAYOUT_FILE = join(DATA_DIR, 'layout.json')
 const ttsClips = new Map()
 const PREFERRED_WEATHER_ENTITY = 'weather.forecast_home'
 const PREFERRED_CLIMATE_ENTITY = 'climate.living_room_thermostat'
@@ -98,6 +102,17 @@ const DEMO_DEVICES = [
   { id: 'light.porch', name: 'Porch Light', kind: 'light', room: 'porch', state: 'off', brightness: null, supportsBrightness: false, x: 50, y: 89 },
 ]
 
+const DEMO_MAP_ENTITIES = new Map(
+  [
+    demoMapEntity('fan.master_bedroom_ceiling_fan', 'off', 'Master Bedroom Fan'),
+    demoMapEntity('climate.living_room_thermostat', 'heat', 'Living Room Thermostat'),
+    demoMapEntity('media_player.living_room_tv', 'idle', 'Living Room TV'),
+    demoMapEntity('sensor.garage_temperature', '64', 'Garage Temperature', { unit_of_measurement: '°F' }),
+    demoMapEntity('lock.front_door', 'locked', 'Front Door'),
+    demoMapEntity('cover.garage_door', 'closed', 'Garage Door'),
+  ].map((entity) => [entity.entity_id, entity]),
+)
+
 const app = express()
 app.disable('x-powered-by')
 app.use(express.json())
@@ -130,8 +145,9 @@ app.get('/api/state/:entityId', async (req, res) => {
   }
 
   if (DEMO_MODE) {
-    if (entityId === DEMO_WEATHER.entity_id) {
-      res.json(withFreshTimestamps(DEMO_WEATHER))
+    const entity = demoStateFor(entityId)
+    if (entity) {
+      res.json(entity)
       return
     }
     res.status(404).json({ error: 'Entity not available in Demo Mode' })
@@ -148,6 +164,67 @@ app.get('/api/state/:entityId', async (req, res) => {
   } catch {
     res.status(502).json({ error: 'Home Assistant unreachable' })
   }
+})
+
+app.get('/api/states', async (_req, res) => {
+  if (DEMO_MODE) {
+    res.json(demoStatesList())
+    return
+  }
+
+  try {
+    const states = await haGetJson('/api/states')
+    res.json(Array.isArray(states) ? states : [])
+  } catch {
+    res.status(502).json({ error: 'Home Assistant unreachable' })
+  }
+})
+
+app.post('/api/services/:domain/:service', async (req, res) => {
+  const domain = String(req.params.domain || '')
+  const service = String(req.params.service || '')
+  if (!SERVICE_RE.test(domain) || !SERVICE_RE.test(service)) {
+    res.status(400).json({ error: 'Invalid service' })
+    return
+  }
+
+  const body = req.body && typeof req.body === 'object' ? req.body : {}
+  const entityId = typeof body.entity_id === 'string' ? body.entity_id : ''
+  if (entityId && !ENTITY_ID_RE.test(entityId)) {
+    res.status(400).json({ error: 'Invalid entity id' })
+    return
+  }
+
+  if (DEMO_MODE) {
+    const updated = applyDemoService(domain, service, entityId)
+    if (!updated) {
+      res.status(404).json({ error: 'Entity not available in Demo Mode' })
+      return
+    }
+    res.json([updated])
+    return
+  }
+
+  try {
+    const result = await haCallService(domain, service, body)
+    res.json(result)
+  } catch {
+    res.status(502).json({ error: 'Home Assistant service call failed' })
+  }
+})
+
+app.get('/api/layout', (_req, res) => {
+  res.json(readLayout())
+})
+
+app.put('/api/layout', (req, res) => {
+  const layout = normalizeLayout(req.body)
+  if (!layout) {
+    res.status(400).json({ error: 'Invalid layout' })
+    return
+  }
+  writeLayout(layout)
+  res.json(layout)
 })
 
 app.get('/api/weather', async (_req, res) => {
@@ -3226,7 +3303,7 @@ function attachDemoSocket(browserWs) {
         id: message.id,
         type: 'result',
         success: true,
-        result: [withFreshTimestamps(DEMO_WEATHER)],
+        result: demoStatesList(),
       })
       return
     }
@@ -3418,6 +3495,128 @@ function requestPath(url) {
 
 function stripTrailingSlash(value) {
   return value.replace(/\/+$/, '')
+}
+
+function demoMapEntity(entityId, state, name, attributes = {}) {
+  const now = new Date().toISOString()
+  return {
+    entity_id: entityId,
+    state,
+    attributes: { friendly_name: name, ...attributes },
+    last_changed: now,
+    last_updated: now,
+  }
+}
+
+function demoDeviceState(device) {
+  const now = new Date().toISOString()
+  return {
+    entity_id: device.id,
+    state: device.state,
+    attributes: {
+      friendly_name: device.name,
+      brightness: device.brightness,
+    },
+    last_changed: now,
+    last_updated: now,
+  }
+}
+
+function demoStatesList() {
+  return [
+    withFreshTimestamps(DEMO_WEATHER),
+    ...DEMO_DEVICES.map((device) => demoDeviceState(device)),
+    ...DEMO_MAP_ENTITIES.values(),
+  ]
+}
+
+function demoStateFor(entityId) {
+  if (entityId === DEMO_WEATHER.entity_id) return withFreshTimestamps(DEMO_WEATHER)
+  const device = DEMO_DEVICES.find((entry) => entry.id === entityId)
+  if (device) return demoDeviceState(device)
+  return DEMO_MAP_ENTITIES.get(entityId) || null
+}
+
+function applyDemoService(domain, service, entityId) {
+  if (!entityId.startsWith(`${domain}.`)) return null
+
+  const device = DEMO_DEVICES.find((entry) => entry.id === entityId)
+  if (device) {
+    if (service === 'toggle' || (service === 'turn_on' && device.state !== 'on') || (service === 'turn_off' && device.state !== 'off')) {
+      toggleDemoDevice(entityId)
+    }
+    return demoDeviceState(DEMO_DEVICES.find((entry) => entry.id === entityId))
+  }
+
+  const entity = DEMO_MAP_ENTITIES.get(entityId)
+  if (!entity) return null
+
+  let next = entity.state
+  if (service === 'toggle') {
+    if (domain === 'cover') next = entity.state === 'open' ? 'closed' : 'open'
+    else if (domain === 'lock') next = entity.state === 'locked' ? 'unlocked' : 'locked'
+    else next = entity.state === 'on' ? 'off' : 'on'
+  } else if (service === 'turn_on') {
+    next = domain === 'cover' ? 'open' : domain === 'lock' ? 'unlocked' : 'on'
+  } else if (service === 'turn_off') {
+    next = domain === 'cover' ? 'closed' : domain === 'lock' ? 'locked' : 'off'
+  }
+
+  const updated = { ...entity, state: next, last_changed: new Date().toISOString(), last_updated: new Date().toISOString() }
+  DEMO_MAP_ENTITIES.set(entityId, updated)
+  return updated
+}
+
+function emptyLayout() {
+  return { floors: { main: [], upper: [], basement: [] } }
+}
+
+function readLayout() {
+  try {
+    if (!existsSync(LAYOUT_FILE)) return emptyLayout()
+    return normalizeLayout(JSON.parse(readFileSync(LAYOUT_FILE, 'utf8'))) || emptyLayout()
+  } catch {
+    return emptyLayout()
+  }
+}
+
+function writeLayout(layout) {
+  mkdirSync(DATA_DIR, { recursive: true })
+  writeFileSync(LAYOUT_FILE, `${JSON.stringify(layout, null, 2)}\n`)
+}
+
+function normalizeLayout(input) {
+  if (!input || typeof input !== 'object' || !input.floors || typeof input.floors !== 'object') return null
+  const floors = { main: [], upper: [], basement: [] }
+  for (const floor of FLOOR_IDS) {
+    const markers = input.floors[floor]
+    if (markers == null) continue
+    if (!Array.isArray(markers) || markers.length > 200) return null
+    for (const marker of markers) {
+      const clean = normalizeMarker(marker)
+      if (!clean) return null
+      floors[floor].push(clean)
+    }
+  }
+  return { floors }
+}
+
+function normalizeMarker(marker) {
+  if (!marker || typeof marker !== 'object') return null
+  const id = typeof marker.id === 'string' ? marker.id.slice(0, 80) : ''
+  const entityId = typeof marker.entityId === 'string' ? marker.entityId : ''
+  const x = Number(marker.x)
+  const y = Number(marker.y)
+  if (!id || !ENTITY_ID_RE.test(entityId) || !Number.isFinite(x) || !Number.isFinite(y)) return null
+  const clean = {
+    id,
+    entityId,
+    x: Math.min(1, Math.max(0, x)),
+    y: Math.min(1, Math.max(0, y)),
+  }
+  if (typeof marker.label === 'string' && marker.label.trim()) clean.label = marker.label.trim().slice(0, 60)
+  if (typeof marker.icon === 'string' && marker.icon.trim()) clean.icon = marker.icon.trim().slice(0, 32)
+  return clean
 }
 
 function loadEnvFile(filePath) {

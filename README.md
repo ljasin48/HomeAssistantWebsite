@@ -36,11 +36,20 @@ The **Daily** section is the top row: calendar, weather, and the Ecobee thermost
 
 To preview the empty agenda while Demo Mode is on, open [http://localhost:5173/?calendar=empty](http://localhost:5173/?calendar=empty).
 
-The **Devices** section shows Home Assistant lights, switches, and plugs on an interactive home map. Click a map marker or a control to toggle it. Dimmable lights also show a brightness slider. Rooms come from Home Assistant areas when those exist. Diagnostic and config entities, such as device LEDs, stay hidden. If `HA_TOKEN` is empty, Devices stays in Demo Mode. If Home Assistant is connected but no matching devices exist, the section shows an empty live state.
+The **Devices** section shows the Summit Station floorplans — Main, Upstairs, and Basement — beside quick controls. Click **Edit map** to drag Home Assistant entities onto the current floor, move or delete markers, then Save. Layouts are stored in `data/layout.json`. Click a light, switch, or fan marker to toggle it. Dimmable lights also show a brightness slider. Rooms come from Home Assistant areas when those exist. Diagnostic and config entities, such as device LEDs, stay hidden. If `HA_TOKEN` is empty, Devices stays in Demo Mode. If Home Assistant is connected but no matching devices exist, the section shows an empty live state.
 
 The **Energy Tesla** section sits under Devices and shows the solar inverter, wall connector, Model 3, and Model Y from Home Assistant. The solar inverter groups live flow and today’s totals as Solar, Home, and Grid. Wall connector daily energy is derived from lifetime energy since local midnight when Home Assistant has no daily sensor. Missing widgets stay visible and marked unavailable. To preview the disconnected state, open [http://localhost:5173/?tesla=missing](http://localhost:5173/?tesla=missing).
 
 The header has a microphone button on the right, next to weather and the clock. Click it to start a Home Assistant Assist pipeline run: speech-to-text, conversation, then text-to-speech. Summit Station uses the preferred Assist pipeline, so Grok can answer when it is the Home Assistant voice assistant. The browser talks only to this app. The server proxies Assist and keeps `HA_TOKEN` off the browser. In Demo Mode, or when Home Assistant is not connected, the button stays on the dashboard and shows that Grok voice needs Home Assistant connected.
+
+## Editing the floorplan
+
+1. Click **Edit map**.
+2. Search the entity list and drag an entity onto the current floor.
+3. Drag a placed marker to move it. Select a marker to rename it, change its icon, or delete it.
+4. Click **Save** to store the layout, or **Cancel** to discard the draft.
+
+Marker positions are saved relative to each floor SVG, so they stay in place when the map scales. Demo Mode includes a sample entity list, so the map can be edited before a Home Assistant token is added.
 
 ### Production build on your Mac
 

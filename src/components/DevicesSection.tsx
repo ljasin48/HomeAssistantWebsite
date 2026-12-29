@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { kindLabel, roomName, type Device, type DeviceKind, type DeviceRoom } from '../lib/devices'
-import { HomeMap } from './HomeMap'
+import { FloorplanPanel } from './FloorplanPanel'
 import { deviceKindIcon, DevicesIcon, IconChip } from './Icons'
 
 type DevicesSectionProps = {
@@ -59,13 +59,7 @@ export function DevicesSection({
       ) : null}
 
       <div className="grid min-h-0 min-w-0 flex-1 gap-2 lg:grid-cols-[minmax(0,1.15fr)_minmax(280px,0.85fr)]">
-        <HomeMap
-          rooms={rooms}
-          devices={devices}
-          selectedId={selectedId}
-          onSelect={setSelectedId}
-          onToggle={onToggle}
-        />
+        <FloorplanPanel devices={devices} onToggleDevice={onToggle} />
 
         <article className="dash-card flex min-h-0 min-w-0 flex-col p-3">
           <div className="flex items-center gap-2">
