@@ -37,12 +37,12 @@ export function StocksWidget({ data, error, loading, range, onRange, onSaveTicke
 
   return (
     <article className="dash-card flex h-full min-h-0 min-w-0 flex-col overflow-hidden p-3" aria-label="Stocks">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <IconChip tone="green" size="sm">
-            <ChartIcon className="h-3.5 w-3.5" />
+            <ChartIcon className="h-5 w-5" />
           </IconChip>
-          <h3 className="text-[11px] font-semibold tracking-[0.18em] text-emerald-300 uppercase">Stocks</h3>
+          <h3 className="text-[16px] font-semibold tracking-[0.18em] text-emerald-300 uppercase">Stocks</h3>
         </div>
         <div className="flex rounded-full border border-white/10 bg-black/20 p-0.5">
           {STOCK_RANGES.map((item) => (
@@ -50,7 +50,7 @@ export function StocksWidget({ data, error, loading, range, onRange, onSaveTicke
               key={item.id}
               type="button"
               onClick={() => onRange(item.id)}
-              className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+              className={`rounded-full px-1.5 py-0.5 text-[16px] font-medium ${
                 range === item.id ? 'bg-emerald-400/20 text-emerald-200' : 'text-slate-400'
               }`}
             >
@@ -60,13 +60,13 @@ export function StocksWidget({ data, error, loading, range, onRange, onSaveTicke
         </div>
       </div>
 
-      {loading && !data ? <p className="mt-2 text-xs text-slate-400">Loading stocks…</p> : null}
-      {error ? <p className="mt-2 text-xs text-rose-300">{error}</p> : null}
+      {loading && !data ? <p className="mt-2 text-[16px] text-slate-400">Loading stocks…</p> : null}
+      {error ? <p className="mt-2 text-[16px] text-rose-300">{error}</p> : null}
 
       {data && !data.configured ? (
         <div className="mt-2 rounded-xl border border-dashed border-amber-400/25 bg-amber-400/8 px-3 py-3">
-          <p className="text-sm font-medium text-slate-100">Twelve Data key needed</p>
-          <p className="mt-1 text-xs leading-4 text-amber-100/80">
+          <p className="text-[18px] font-medium text-slate-100">Twelve Data key needed</p>
+          <p className="mt-1 text-[16px] leading-4 text-amber-100/80">
             {data.setupHint || 'Add TWELVE_DATA_API_KEY to .env on the Summit Station server, then restart.'}
           </p>
         </div>

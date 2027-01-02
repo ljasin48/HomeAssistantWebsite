@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type PointerEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type FormEvent, type PointerEvent } from 'react'
 import { PlusIcon } from './Icons'
 
 export type MarketPoint = {
@@ -28,7 +28,51 @@ type MarketRowsProps = {
 export function MarketRows({ rows, addPlaceholder, formatPrice, formatChange, onSaveExtras }: MarketRowsProps) {
   const [draft, setDraft] = useState('')
   const [menuSymbol, setMenuSymbol] = useState<string | null>(null)
+  const listRef = useRef<HTMLUListElement | null>(null)
   const extras = rows.filter((row) => !row.pinned).map((row) => row.symbol)
+
+  useLayoutEffect(() => {
+    const list = listRef.current
+    if (!list) return
+
+    const fitCompleteRows = () => {
+      list.style.height = ''
+      list.style.maxHeight = ''
+      list.style.flex = ''
+      const items = [...list.children] as HTMLElement[]
+      if (items.length === 0) return
+      const available = list.clientHeight
+      const listTop = list.getBoundingClientRect().top
+      let used = 0
+      let fitted = 0
+      for (const item of items) {
+        const bottom = item.getBoundingClientRect().bottom - listTop + list.scrollTop
+        if (bottom <= available + 0.5) {
+          used = bottom
+          fitted += 1
+        } else {
+          break
+        }
+      }
+      if (fitted > 0 && used < list.scrollHeight - 0.5) {
+        const height = `${Math.floor(used)}px`
+        list.style.height = height
+        list.style.maxHeight = height
+        list.style.flex = '0 0 auto'
+      }
+    }
+
+    fitCompleteRows()
+    const observer = new ResizeObserver(() => {
+      fitCompleteRows()
+    })
+    if (list.parentElement) observer.observe(list.parentElement)
+    window.addEventListener('resize', fitCompleteRows)
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', fitCompleteRows)
+    }
+  }, [rows])
 
   const addItem = async (event: FormEvent) => {
     event.preventDefault()
@@ -56,7 +100,7 @@ export function MarketRows({ rows, addPlaceholder, formatPrice, formatChange, on
 
   return (
     <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden">
-      <ul className="min-h-0 flex-1 space-y-1 overflow-hidden">
+      <ul ref={listRef} className="market-scroll relative flex min-h-0 flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto">
         {rows.map((row) => (
           <MarketRow
             key={row.symbol}
@@ -73,16 +117,16 @@ export function MarketRows({ rows, addPlaceholder, formatPrice, formatChange, on
           />
         ))}
       </ul>
-      <form className="mt-1.5 flex shrink-0 gap-1" onSubmit={(event) => void addItem(event)}>
+      <form className="mt-auto flex shrink-0 gap-1 pt-1.5" onSubmit={(event) => void addItem(event)}>
         <input
           value={draft}
           onChange={(event) => setDraft(event.target.value.toUpperCase())}
           maxLength={10}
           placeholder={addPlaceholder}
-          className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-xs text-slate-100 outline-none"
+          className="min-w-0 flex-1 rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-[16px] text-slate-100 outline-none"
         />
-        <button type="submit" className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[11px] text-slate-200" aria-label={addPlaceholder}>
-          <PlusIcon className="h-3.5 w-3.5" />
+        <button type="submit" className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[16px] text-slate-200" aria-label={addPlaceholder}>
+          <PlusIcon className="h-5 w-5" />
           Add
         </button>
       </form>
@@ -131,7 +175,7 @@ function MarketRow({
 
   return (
     <li
-      className="dash-tile relative grid grid-cols-[2.6rem_minmax(0,1fr)_auto] items-center gap-1.5 px-1.5 py-1"
+      className="dash-tile relative grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-1.5 px-2 py-1"
       onPointerDown={startPress}
       onPointerUp={clearTimer}
       onPointerLeave={clearTimer}
@@ -141,26 +185,26 @@ function MarketRow({
         if (!row.pinned) onLongPress()
       }}
     >
-      <span className="truncate text-[11px] font-semibold tracking-wide text-slate-100">{row.label}</span>
+      <span className="truncate text-[16px] font-semibold tracking-wide text-slate-100">{row.label}</span>
       <Sparkline points={row.points} up={up} />
-      <div className="min-w-[4.6rem] text-right">
-        <p className="text-[11px] font-semibold tabular-nums text-slate-50">{formatPrice(row.price)}</p>
-        <p className={`text-[10px] tabular-nums ${up ? 'text-emerald-300' : 'text-rose-300'}`}>
+      <div className="min-w-[6.4rem] text-right">
+        <p className="text-[16px] font-semibold tabular-nums text-slate-50">{formatPrice(row.price)}</p>
+        <p className={`text-[15px] tabular-nums ${up ? 'text-emerald-300' : 'text-rose-300'}`}>
           {row.error && row.price === null ? '—' : formatChange(row.change, row.changePct)}
         </p>
       </div>
       {menuOpen ? (
         <div className="absolute inset-x-1 top-1 z-10 flex items-center justify-end gap-1 rounded-lg border border-white/10 bg-[#0b1219]/95 px-1.5 py-1">
-          <button type="button" className="rounded px-1.5 py-0.5 text-[10px] text-slate-200" onClick={() => onMove(-1)}>
+          <button type="button" className="rounded px-1.5 py-0.5 text-[15px] text-slate-200" onClick={() => onMove(-1)}>
             Up
           </button>
-          <button type="button" className="rounded px-1.5 py-0.5 text-[10px] text-slate-200" onClick={() => onMove(1)}>
+          <button type="button" className="rounded px-1.5 py-0.5 text-[15px] text-slate-200" onClick={() => onMove(1)}>
             Down
           </button>
-          <button type="button" className="rounded px-1.5 py-0.5 text-[10px] text-rose-300" onClick={onRemove}>
+          <button type="button" className="rounded px-1.5 py-0.5 text-[15px] text-rose-300" onClick={onRemove}>
             Remove
           </button>
-          <button type="button" className="rounded px-1.5 py-0.5 text-[10px] text-slate-400" onClick={onCloseMenu}>
+          <button type="button" className="rounded px-1.5 py-0.5 text-[15px] text-slate-400" onClick={onCloseMenu}>
             Close
           </button>
         </div>
@@ -171,10 +215,10 @@ function MarketRow({
 
 function Sparkline({ points, up }: { points: MarketPoint[]; up: boolean }) {
   if (points.length < 2) {
-    return <span className="h-6 text-[10px] leading-6 text-slate-500">—</span>
+    return <span className="h-7 text-[15px] leading-7 text-slate-500">—</span>
   }
   const width = 88
-  const height = 22
+  const height = 26
   const values = points.map((point) => point.c)
   const min = Math.min(...values)
   const max = Math.max(...values)
@@ -187,7 +231,7 @@ function Sparkline({ points, up }: { points: MarketPoint[]; up: boolean }) {
     })
     .join(' ')
   return (
-    <svg className="h-6 w-full" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
+    <svg className="h-7 w-full" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" aria-hidden="true">
       <path d={path} fill="none" stroke={up ? '#6ee7b7' : '#fda4af'} strokeWidth="1.8" />
     </svg>
   )

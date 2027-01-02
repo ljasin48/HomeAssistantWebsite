@@ -86,7 +86,7 @@ export function HomeMap({ rooms, devices, selectedId, onSelect, onToggle }: Home
           )
         })}
       </svg>
-      <p className="border-t border-white/5 px-3 py-0.5 text-[11px] text-slate-400">
+      <p className="border-t border-white/5 px-3 py-0.5 text-[16px] text-slate-400">
         {selected
           ? `${selected.name} is ${selected.state}. Click a marker or control to toggle.`
           : 'Click a marker or control to toggle a light, switch, or plug.'}

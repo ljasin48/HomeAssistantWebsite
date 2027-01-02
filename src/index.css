@@ -59,6 +59,20 @@ body {
   height: 6px;
 }
 
+.kiosk-shell .market-scroll {
+  scrollbar-width: thin;
+  scroll-snap-type: y mandatory;
+}
+
+.kiosk-shell .market-scroll::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+}
+
+.kiosk-shell .market-scroll > li {
+  scroll-snap-align: start;
+}
+
 .dash-card {
   border-radius: 1.15rem;
   border: 1px solid rgba(148, 163, 184, 0.14);

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CalendarSection } from './components/CalendarSection'
 import { DailySection } from './components/DailySection'
 import { DevicesSection } from './components/DevicesSection'
 import { Header } from './components/Header'
@@ -21,7 +22,7 @@ export default function App() {
   const devices = useDevices()
   const tesla = useTesla()
   const voice = useAssistVoice()
-  const [section, setSection] = useState<KioskSectionId>('today')
+  const [section, setSection] = useState<KioskSectionId>('overview')
   const headerWeather = daily.data
     ? {
         condition: daily.data.weather.current.condition,
@@ -46,8 +47,8 @@ export default function App() {
           <KioskNav active={section} onChange={setSection} />
           <main className="min-h-0 min-w-0 flex-1 overflow-hidden bg-[#071018]/70 p-2" aria-label="Dashboard canvas">
             <div
-              className={`h-full min-h-0 min-w-0 ${section === 'today' ? 'flex' : 'hidden'}`}
-              hidden={section !== 'today'}
+              className={`h-full min-h-0 min-w-0 ${section === 'overview' ? 'flex' : 'hidden'}`}
+              hidden={section !== 'overview'}
             >
               <DailySection
                 data={daily.data}
@@ -70,6 +71,12 @@ export default function App() {
                   void climate.setFanMode(fanMode)
                 }}
               />
+            </div>
+            <div
+              className={`h-full min-h-0 min-w-0 ${section === 'calendar' ? 'flex' : 'hidden'}`}
+              hidden={section !== 'calendar'}
+            >
+              <CalendarSection />
             </div>
             <div
               className={`h-full min-h-0 min-w-0 ${section === 'devices' ? 'flex' : 'hidden'}`}

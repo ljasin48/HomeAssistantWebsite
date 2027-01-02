@@ -37,9 +37,9 @@ export function Header({ status, weather, clock, voiceActive, onVoiceClick }: He
       <div className="flex min-w-0 items-center justify-between gap-3 sm:justify-start sm:gap-3 lg:gap-4">
         <div className="flex min-w-0 items-center gap-2.5">
           <IconChip tone="cyan" size="sm">
-            <HomeIcon className="h-3.5 w-3.5" />
+            <HomeIcon className="h-5 w-5" />
           </IconChip>
-          <h1 className="text-[13px] font-semibold tracking-[0.18em] text-sky-300 uppercase sm:text-sm sm:tracking-[0.2em] lg:text-base lg:tracking-[0.28em]">
+          <h1 className="text-xl font-semibold tracking-[0.18em] text-sky-300 uppercase lg:tracking-[0.28em]">
             Summit Station
           </h1>
         </div>
@@ -52,17 +52,17 @@ export function Header({ status, weather, clock, voiceActive, onVoiceClick }: He
           onClick={onVoiceClick}
           aria-label={voiceActive ? 'End Grok Assist' : 'Start Grok Assist'}
           aria-pressed={voiceActive}
-          className={`inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition ${
+          className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full border transition ${
             voiceActive
               ? 'border-amber-400/50 bg-amber-400/15 text-amber-300 shadow-[0_0_12px_rgba(245,166,35,0.35)]'
               : 'border-sky-400/30 bg-sky-400/10 text-sky-300 hover:border-sky-300/70 hover:bg-sky-400/15'
           }`}
         >
-          <MicrophoneIcon className="h-4 w-4" />
+          <MicrophoneIcon className="h-6 w-6" />
         </button>
         <div className={`flex items-center gap-2 ${weatherTone(weather.condition)}`}>
-          <WeatherIcon condition={weather.condition} className="h-5 w-5" />
-          <span className="text-sm font-medium tabular-nums text-slate-50 sm:text-[15px]">
+          <WeatherIcon condition={weather.condition} className="h-7 w-7" />
+          <span className="text-lg font-medium tabular-nums text-slate-50">
             {formatTemperatureF(weather.temperatureF)}
           </span>
         </div>
@@ -72,12 +72,12 @@ export function Header({ status, weather, clock, voiceActive, onVoiceClick }: He
             dateTime={localIsoDate(now)}
             className="flex min-w-0 flex-col items-end leading-tight sm:flex-row sm:items-baseline sm:gap-2"
           >
-            <span className="text-[10px] font-semibold tracking-[0.18em] text-violet-300 uppercase sm:text-[11px] sm:tracking-[0.2em]">
+            <span className="text-[16px] font-semibold tracking-[0.18em] text-violet-300 uppercase sm:tracking-[0.2em]">
               {weekday}
             </span>
-            <span className="whitespace-nowrap text-[11px] font-medium text-slate-200 sm:text-sm">{longDate}</span>
+            <span className="whitespace-nowrap text-lg font-medium text-slate-200">{longDate}</span>
           </time>
-          <time className="min-w-[4.6rem] text-right text-lg font-semibold tracking-wide text-amber-300 tabular-nums sm:text-xl">
+          <time className="min-w-[5.4rem] text-right text-2xl font-semibold tracking-wide text-amber-300 tabular-nums">
             {clock}
           </time>
         </div>
@@ -96,14 +96,14 @@ function StatusPill({ status }: { status: ConnectionStatus }) {
 
   return (
     <span
-      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[11px] font-medium tracking-wide ${tone}`}
+      className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[16px] font-medium tracking-wide ${tone}`}
     >
       {status === 'connected' ? (
-        <CheckIcon className="h-3.5 w-3.5" />
+        <CheckIcon className="h-5 w-5" />
       ) : status === 'demo' ? (
-        <WifiIcon className="h-3.5 w-3.5" />
+        <WifiIcon className="h-5 w-5" />
       ) : (
-        <AlertIcon className="h-3.5 w-3.5" />
+        <AlertIcon className="h-5 w-5" />
       )}
       {STATUS_COPY[status]}
     </span>

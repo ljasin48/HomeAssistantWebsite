@@ -78,28 +78,28 @@ export function DevicesSection({
       <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-2 text-base font-semibold text-slate-100 lg:text-lg">
           <IconChip tone="amber" size="sm">
-            <DevicesIcon className="h-3.5 w-3.5" />
+            <DevicesIcon className="h-5 w-5" />
           </IconChip>
-          <span className="text-[11px] font-semibold tracking-[0.22em] text-amber-300 uppercase">Devices</span>
+          <span className="text-[16px] font-semibold tracking-[0.22em] text-amber-300 uppercase">Devices</span>
           Map and Quick Controls
         </h2>
         <div className="flex items-center gap-2">
           {demo ? (
-            <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[11px] font-medium tracking-wide text-amber-300">
+            <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[16px] font-medium tracking-wide text-amber-300">
               Demo devices
             </span>
           ) : null}
-          <span className="rounded-full border border-white/8 bg-black/25 px-2.5 py-1 text-xs tabular-nums">
+          <span className="rounded-full border border-white/8 bg-black/25 px-2.5 py-1 text-[16px] tabular-nums">
             <span className={onCount > 0 ? 'font-semibold text-amber-300' : 'text-slate-400'}>{onCount} on</span>
             <span className="text-slate-500"> · {devices.length} total</span>
           </span>
         </div>
       </div>
 
-      {loading ? <p className="text-sm text-slate-400">Loading devices…</p> : null}
-      {error ? <p className="text-sm text-rose-300">{error}</p> : null}
+      {loading ? <p className="text-[18px] text-slate-400">Loading devices…</p> : null}
+      {error ? <p className="text-[18px] text-rose-300">{error}</p> : null}
       {!loading && !error && devices.length === 0 ? (
-        <p className="text-sm text-slate-400">
+        <p className="text-[18px] text-slate-400">
           {demo
             ? 'No demo devices are available.'
             : 'No Home Assistant lights, switches, or plugs were found.'}
@@ -119,9 +119,9 @@ export function DevicesSection({
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-2">
               <IconChip tone="amber" size="sm">
-                <DevicesIcon className="h-3.5 w-3.5" />
+                <DevicesIcon className="h-5 w-5" />
               </IconChip>
-              <h3 className="text-[11px] font-semibold tracking-[0.18em] text-amber-300 uppercase">Quick Controls</h3>
+              <h3 className="text-[16px] font-semibold tracking-[0.18em] text-amber-300 uppercase">Quick Controls</h3>
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               {editing && quickControls.customized ? (
@@ -131,7 +131,7 @@ export function DevicesSection({
                     quickControls.reset()
                     setAdding(false)
                   }}
-                  className="rounded-full border border-white/10 bg-black/20 px-2 py-1 text-[11px] font-medium text-slate-300 hover:border-white/20 hover:text-slate-100"
+                  className="rounded-full border border-white/10 bg-black/20 px-2 py-1 text-[16px] font-medium text-slate-300 hover:border-white/20 hover:text-slate-100"
                 >
                   Reset
                 </button>
@@ -143,7 +143,7 @@ export function DevicesSection({
                   else setEditing(true)
                 }}
                 aria-pressed={editing}
-                className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[11px] font-medium ${
+                className={`inline-flex items-center gap-1 rounded-full border px-2 py-1 text-[16px] font-medium ${
                   editing
                     ? 'border-amber-400/40 bg-amber-400/15 text-amber-200'
                     : 'border-white/10 bg-black/20 text-slate-300 hover:border-amber-400/30 hover:text-amber-200'
@@ -156,7 +156,7 @@ export function DevicesSection({
           </div>
 
           {editing ? (
-            <p className="mt-1.5 text-[11px] text-slate-500">
+            <p className="mt-1.5 text-[16px] text-slate-500">
               Hide, add, or drag to rearrange. Hidden devices are also hidden on the map.
             </p>
           ) : null}
@@ -168,7 +168,7 @@ export function DevicesSection({
                 onClick={() => setAdding((open) => !open)}
                 disabled={quickControls.hiddenDevices.length === 0}
                 aria-expanded={adding}
-                className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/20 px-2 py-1 text-[11px] font-medium text-slate-300 hover:border-amber-400/30 hover:text-amber-200 disabled:cursor-default disabled:opacity-40"
+                className="inline-flex items-center gap-1 rounded-full border border-white/10 bg-black/20 px-2 py-1 text-[16px] font-medium text-slate-300 hover:border-amber-400/30 hover:text-amber-200 disabled:cursor-default disabled:opacity-40"
               >
                 <PlusIcon className="h-3 w-3" />
                 Add device
@@ -187,16 +187,16 @@ export function DevicesSection({
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <IconChip tone="slate" size="sm">
-                            {deviceKindIcon(device.kind, 'h-3.5 w-3.5')}
+                            {deviceKindIcon(device.kind, 'h-5 w-5')}
                           </IconChip>
                           <span className="min-w-0">
-                            <span className="block truncate text-sm text-slate-100">{device.name}</span>
-                            <span className="block truncate text-[11px] text-slate-500">
+                            <span className="block truncate text-[18px] text-slate-100">{device.name}</span>
+                            <span className="block truncate text-[16px] text-slate-500">
                               {kindLabel(device.kind)} · {roomName(rooms, device.room)}
                             </span>
                           </span>
                         </span>
-                        <span className="shrink-0 text-[11px] font-medium text-amber-200">Add</span>
+                        <span className="shrink-0 text-[16px] font-medium text-amber-200">Add</span>
                       </button>
                     </li>
                   ))}
@@ -211,7 +211,7 @@ export function DevicesSection({
             }`}
           >
             {quickControls.visibleDevices.length === 0 ? (
-              <li className="rounded-xl border border-white/6 bg-black/20 px-3 py-3 text-sm text-slate-400">
+              <li className="rounded-xl border border-white/6 bg-black/20 px-3 py-3 text-[18px] text-slate-400">
                 {editing
                   ? 'No devices in Quick Controls. Add one from the list above.'
                   : 'No devices in Quick Controls. Tap Edit to add some.'}
@@ -259,14 +259,14 @@ export function DevicesSection({
                     <div className="flex items-center gap-1">
                       {editing ? (
                         <span className="cursor-grab text-slate-500" aria-hidden="true">
-                          <GripIcon className="h-4 w-4" />
+                          <GripIcon className="h-6 w-6" />
                         </span>
                       ) : null}
                       {editing ? (
                         <div className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left">
                           <DeviceSummary device={device} rooms={rooms} on={on} />
                           <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide ${
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[16px] font-semibold tracking-wide ${
                               on ? 'bg-amber-400/20 text-amber-200' : 'bg-white/5 text-slate-400'
                             }`}
                           >
@@ -292,7 +292,7 @@ export function DevicesSection({
                         >
                           <DeviceSummary device={device} rooms={rooms} on={on} />
                           <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-semibold tracking-wide ${
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-[16px] font-semibold tracking-wide ${
                               on ? 'bg-amber-400/20 text-amber-200' : 'bg-white/5 text-slate-400'
                             }`}
                           >
@@ -308,26 +308,26 @@ export function DevicesSection({
                           onClick={() => quickControls.shift(device.id, -1)}
                           disabled={index === 0}
                           aria-label={`Move ${device.name} up`}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-black/20 text-slate-300 hover:border-white/20 disabled:opacity-30"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/10 bg-black/20 text-slate-300 hover:border-white/20 disabled:opacity-30"
                         >
-                          <ChevronUpIcon className="h-3.5 w-3.5" />
+                          <ChevronUpIcon className="h-5 w-5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => quickControls.shift(device.id, 1)}
                           disabled={index === quickControls.visibleDevices.length - 1}
                           aria-label={`Move ${device.name} down`}
-                          className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-white/10 bg-black/20 text-slate-300 hover:border-white/20 disabled:opacity-30"
+                          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-white/10 bg-black/20 text-slate-300 hover:border-white/20 disabled:opacity-30"
                         >
-                          <ChevronDownIcon className="h-3.5 w-3.5" />
+                          <ChevronDownIcon className="h-5 w-5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => quickControls.hide(device.id)}
                           aria-label={`Hide ${device.name} from Quick Controls`}
-                          className="inline-flex h-6 items-center gap-1 rounded-md border border-white/10 bg-black/20 px-1.5 text-[11px] text-slate-300 hover:border-rose-400/30 hover:text-rose-200"
+                          className="inline-flex h-6 items-center gap-1 rounded-md border border-white/10 bg-black/20 px-1.5 text-[16px] text-slate-300 hover:border-rose-400/30 hover:text-rose-200"
                         >
-                          <EyeOffIcon className="h-3.5 w-3.5" />
+                          <EyeOffIcon className="h-5 w-5" />
                           Hide
                         </button>
                       </div>
@@ -372,11 +372,11 @@ function DeviceSummary({
   return (
     <span className="flex min-w-0 items-center gap-2">
       <IconChip tone={deviceTone(device.kind, on)} size="sm">
-        {deviceKindIcon(device.kind, 'h-3.5 w-3.5')}
+        {deviceKindIcon(device.kind, 'h-5 w-5')}
       </IconChip>
       <span className="min-w-0">
-        <span className="block truncate text-sm font-medium text-slate-100">{device.name}</span>
-        <span className="block truncate text-[11px] text-slate-500">
+        <span className="block truncate text-[18px] font-medium text-slate-100">{device.name}</span>
+        <span className="block truncate text-[16px] text-slate-500">
           {kindLabel(device.kind)} · {roomName(rooms, device.room)}
           {device.supportsBrightness && device.brightness !== null
             ? ` · ${on ? device.brightness : 0}%`

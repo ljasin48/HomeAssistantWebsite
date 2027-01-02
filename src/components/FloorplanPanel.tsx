@@ -319,7 +319,7 @@ export function FloorplanPanel({
                 setFloor(item.id)
                 setPopupId(null)
               }}
-              className={`rounded-full px-2.5 py-1 text-[11px] font-medium tracking-wide ${
+              className={`rounded-full px-2.5 py-1 text-[16px] font-medium tracking-wide ${
                 floor === item.id ? 'bg-[#38bdf8]/15 text-[#38bdf8]' : 'text-slate-400'
               }`}
             >
@@ -331,14 +331,14 @@ export function FloorplanPanel({
           type="button"
           onClick={() => void persist(rotateLayout(layout))}
           aria-label="Rotate map 90 degrees"
-          className="inline-flex items-center gap-1 rounded-full border border-[rgba(56,189,248,0.28)] px-3 py-1 text-[11px] font-medium text-[#38bdf8]"
+          className="inline-flex items-center gap-1 rounded-full border border-[rgba(56,189,248,0.28)] px-3 py-1 text-[16px] font-medium text-[#38bdf8]"
         >
-          <RotateIcon className="h-3.5 w-3.5" />
+          <RotateIcon className="h-5 w-5" />
           Rotate
         </button>
       </div>
 
-      {statusText ? <p className="mb-2 text-xs text-amber-200">{statusText}</p> : null}
+      {statusText ? <p className="mb-2 text-[16px] text-amber-200">{statusText}</p> : null}
 
       <div className="relative grid min-h-0 flex-1 gap-2">
         <div
@@ -434,15 +434,15 @@ export function FloorplanPanel({
                   {mapMarkerIcon(popupKind, 'h-5 w-5')}
                 </span>
                 <div className="min-w-0">
-                  <p className="truncate text-sm font-medium text-slate-100">{popupName}</p>
-                  <p className="text-[11px] text-slate-400">{popupState}</p>
+                  <p className="truncate text-[18px] font-medium text-slate-100">{popupName}</p>
+                  <p className="text-[16px] text-slate-400">{popupState}</p>
                 </div>
               </div>
               {popupCanToggle ? (
                 <button
                   type="button"
                   onClick={() => onToggleDevice(popupMarker.entityId)}
-                  className="mt-3 w-full rounded-full bg-[#f5a623] px-3 py-1.5 text-[12px] font-semibold text-[#1a1204]"
+                  className="mt-3 w-full rounded-full bg-[#f5a623] px-3 py-1.5 text-[16px] font-semibold text-[#1a1204]"
                 >
                   {popupState === 'on' ? 'Turn off' : 'Turn on'}
                 </button>
@@ -462,10 +462,10 @@ export function FloorplanPanel({
                 </label>
               ) : null}
               <div className="mt-3 flex items-center justify-between">
-                <button type="button" onClick={() => removeMarker(popupMarker.id)} className="text-[11px] text-rose-300">
+                <button type="button" onClick={() => removeMarker(popupMarker.id)} className="text-[16px] text-rose-300">
                   Delete
                 </button>
-                <button type="button" onClick={() => setPopupId(null)} className="text-[11px] text-slate-300">
+                <button type="button" onClick={() => setPopupId(null)} className="text-[16px] text-slate-300">
                   Close
                 </button>
               </div>

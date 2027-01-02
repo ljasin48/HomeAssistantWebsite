@@ -262,6 +262,21 @@ app.get('/api/daily', async (req, res) => {
   }
 })
 
+app.get('/api/calendar', async (req, res) => {
+  const emptyCalendar = String(req.query.calendar || '') === 'empty'
+  const start = parseCalendarBound(req.query.start)
+  const end = parseCalendarBound(req.query.end)
+  if ((req.query.start && !start) || (req.query.end && !end) || (start && end && end.getTime() <= start.getTime())) {
+    res.status(400).json({ error: 'Calendar start and end must be valid dates, and end must be after start' })
+    return
+  }
+  try {
+    res.json(await loadCalendarPayload({ emptyCalendar, start, end }))
+  } catch {
+    res.status(502).json({ error: 'Unable to load calendar data' })
+  }
+})
+
 app.get('/api/devices', async (_req, res) => {
   try {
     res.json(await loadDevicesPayload())
@@ -2428,9 +2443,10 @@ async function loadSunPayload() {
   }
 }
 
-async function loadCalendarPayload({ emptyCalendar }) {
+async function loadCalendarPayload({ emptyCalendar, start = null, end = null }) {
+  const range = calendarRange(start, end)
   if (DEMO_MODE) {
-    return demoCalendarPayload({ empty: emptyCalendar, reason: 'demo-mode' })
+    return demoCalendarPayload({ empty: emptyCalendar, reason: 'demo-mode', start: range.start, end: range.end })
   }
 
   try {
@@ -2440,17 +2456,18 @@ async function loadCalendarPayload({ emptyCalendar }) {
         empty: false,
         reason: 'no-calendar-entities',
         connected: false,
+        start: range.start,
+        end: range.end,
       })
     }
 
     const selected = selectCalendars(calendars)
-    const { start, end } = upcomingRange()
     const events = []
 
     for (const calendar of selected.entities) {
       const entityId = String(calendar.entity_id || '')
       if (!ENTITY_ID_RE.test(entityId)) continue
-      const path = `/api/calendars/${encodeURIComponent(entityId)}?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`
+      const path = `/api/calendars/${encodeURIComponent(entityId)}?start=${encodeURIComponent(range.start.toISOString())}&end=${encodeURIComponent(range.end.toISOString())}`
       const rawEvents = await haGetJson(path)
       if (!Array.isArray(rawEvents)) continue
       for (const event of rawEvents) {
@@ -2460,7 +2477,6 @@ async function loadCalendarPayload({ emptyCalendar }) {
     }
 
     events.sort((a, b) => a.start.localeCompare(b.start) || a.summary.localeCompare(b.summary))
-    const upcoming = events.filter((event) => calendarEventIsUpcoming(event)).slice(0, 3)
 
     return {
       demo: false,
@@ -2471,7 +2487,7 @@ async function loadCalendarPayload({ emptyCalendar }) {
         entityId: calendar.entity_id,
         name: calendar.name || calendar.entity_id,
       })),
-      events: upcoming,
+      events,
       setupHint: selected.source === 'icloud' ? null : ICLOUD_SETUP_HINT,
     }
   } catch {
@@ -2479,6 +2495,8 @@ async function loadCalendarPayload({ emptyCalendar }) {
       empty: false,
       reason: 'calendar-unreachable',
       connected: false,
+      start: range.start,
+      end: range.end,
     })
   }
 }
@@ -2635,14 +2653,15 @@ function demoSunPayload() {
   }
 }
 
-function demoCalendarPayload({ empty, reason, connected = false }) {
+function demoCalendarPayload({ empty, reason, connected = false, start = null, end = null }) {
+  const range = calendarRange(start, end)
   return {
     demo: true,
     connected,
     source: 'demo',
     reason,
     entities: [{ entityId: 'calendar.demo', name: 'Demo Calendar' }],
-    events: empty ? [] : demoCalendarEvents().slice(0, 3),
+    events: empty ? [] : demoCalendarEvents().filter((event) => eventOverlapsRange(event, range.start, range.end)),
     setupHint: ICLOUD_SETUP_HINT,
   }
 }
@@ -2699,24 +2718,20 @@ function demoCalendarEvents() {
   const later = new Date(startOfDay(now))
   later.setDate(later.getDate() + 2)
   later.setHours(18, 30, 0, 0)
-  const events = [
+  const nextWeek = new Date(startOfDay(now))
+  nextWeek.setDate(nextWeek.getDate() + 8)
+  nextWeek.setHours(14, 0, 0, 0)
+  const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 11, 0, 0, 0)
+  return [
     demoEvent('all-day', 'House systems check', startOfDay(now), endOfDay(now), true, 'Summit Station'),
     demoEvent('standup', 'Site standup', addMinutes(now, 75), addMinutes(now, 105), false, 'Office'),
     demoEvent('pickup', 'School pickup', addMinutes(now, 195), addMinutes(now, 225), false, 'North gate'),
     demoEvent('dinner', 'Family dinner', addMinutes(now, 330), addMinutes(now, 390), false, 'Home'),
     demoEvent('tomorrow', 'Morning briefing', tomorrow, addMinutes(tomorrow, 45), false, 'Office'),
     demoEvent('later', 'Neighborhood meeting', later, addMinutes(later, 60), false, 'Clubhouse'),
+    demoEvent('next-week', 'Filter replacement', nextWeek, addMinutes(nextWeek, 60), false, 'Utility room'),
+    demoEvent('month-end', 'Month-end systems review', monthEnd, addMinutes(monthEnd, 45), false, 'Summit Station'),
   ]
-  return events.filter((event) => calendarEventIsUpcoming(event, now))
-}
-
-function calendarEventIsUpcoming(event, now = new Date()) {
-  if (!event) return false
-  if (event.allDay) {
-    const end = /^\d{4}-\d{2}-\d{2}$/.test(event.end) ? new Date(`${event.end}T00:00:00`) : new Date(event.end)
-    return end.getTime() > now.getTime()
-  }
-  return new Date(event.end).getTime() > now.getTime()
 }
 
 function demoEvent(id, summary, start, end, allDay, location) {
@@ -2732,11 +2747,24 @@ function demoEvent(id, summary, start, end, allDay, location) {
   }
 }
 
-function upcomingRange() {
-  const start = startOfDay(new Date())
-  const end = new Date(start)
-  end.setDate(end.getDate() + 45)
-  return { start: start.toISOString(), end: end.toISOString() }
+function parseCalendarBound(value) {
+  if (value == null || value === '') return null
+  const date = new Date(String(value))
+  return Number.isNaN(date.getTime()) ? null : date
+}
+
+function calendarRange(start, end) {
+  if (start && end) return { start, end }
+  const now = new Date()
+  const rangeStart = start ?? new Date(now.getFullYear(), now.getMonth(), 1)
+  const rangeEnd = end ?? new Date(now.getFullYear(), now.getMonth() + 2, 1)
+  return { start: rangeStart, end: rangeEnd }
+}
+
+function eventOverlapsRange(event, start, end) {
+  const eventStart = event.allDay && /^\d{4}-\d{2}-\d{2}$/.test(event.start) ? new Date(`${event.start}T00:00:00`) : new Date(event.start)
+  const eventEnd = event.allDay && /^\d{4}-\d{2}-\d{2}$/.test(event.end) ? new Date(`${event.end}T00:00:00`) : new Date(event.end)
+  return eventStart.getTime() < end.getTime() && eventEnd.getTime() > start.getTime()
 }
 
 function startOfDay(date) {
@@ -3266,8 +3294,13 @@ function openAuthenticatedHaSocket() {
       clearTimeout(timer)
       if (error) {
         socket.removeAllListeners()
+        socket.on('error', () => {})
         if (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING) {
-          socket.close()
+          try {
+            socket.close()
+          } catch {
+            // Home Assistant may already have closed the socket.
+          }
         }
         reject(error)
         return
@@ -3430,7 +3463,11 @@ function attachLiveSocket(browserWs) {
     })
 
     socket.on('error', () => {
-      socket.close()
+      try {
+        socket.close()
+      } catch {
+        // Home Assistant may already have closed the socket.
+      }
     })
   }
 
@@ -3454,8 +3491,13 @@ function attachLiveSocket(browserWs) {
   function closeHa() {
     if (!haWs) return
     haWs.removeAllListeners()
+    haWs.on('error', () => {})
     if (haWs.readyState === WebSocket.OPEN || haWs.readyState === WebSocket.CONNECTING) {
-      haWs.close()
+      try {
+        haWs.close()
+      } catch {
+        // Home Assistant may already have closed the socket.
+      }
     }
     haWs = null
   }

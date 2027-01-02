@@ -24,9 +24,9 @@ export function IconChip({
     yellow: 'bg-yellow-400/15 text-yellow-300',
   }
   const sizes = {
-    sm: 'h-6 w-6 rounded-lg',
-    md: 'h-8 w-8 rounded-xl',
-    lg: 'h-11 w-11 rounded-2xl',
+    sm: 'h-8 w-8 rounded-lg',
+    md: 'h-10 w-10 rounded-xl',
+    lg: 'h-12 w-12 rounded-2xl',
   }
   return (
     <span className={`inline-flex shrink-0 items-center justify-center ${sizes[size]} ${tones[tone]}`}>

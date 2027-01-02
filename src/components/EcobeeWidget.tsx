@@ -65,48 +65,48 @@ export function EcobeeWidget({
   return (
     <article
       ref={cardRef}
-      className={`dash-card relative flex h-full min-h-0 min-w-0 flex-col overflow-visible p-3 ${activityClass}`}
+      className={`dash-card relative flex h-auto min-h-0 min-w-0 flex-col overflow-visible p-3 ${activityClass}`}
       aria-label="Ecobee thermostat"
       data-activity={activity}
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex min-w-0 items-center gap-2">
           <IconChip tone={tone} size="sm">
-            <ThermometerIcon className="h-3.5 w-3.5" />
+            <ThermometerIcon className="h-5 w-5" />
           </IconChip>
-          <h3 className="text-[11px] font-semibold tracking-[0.18em] text-orange-300 uppercase">Ecobee Thermostat</h3>
+          <h3 className="text-[16px] font-semibold tracking-[0.18em] text-orange-300 uppercase">Ecobee Thermostat</h3>
         </div>
         <div className="flex items-center gap-1.5">
           {activity !== 'idle' ? (
-            <span className="rounded-full border border-white/15 bg-black/20 px-2 py-0.5 text-[10px] font-semibold tracking-wide uppercase">
+            <span className="rounded-full border border-white/15 bg-black/20 px-2 py-0.5 text-[15px] font-semibold tracking-wide uppercase">
               {activity === 'heating' ? 'Heating' : activity === 'cooling' ? 'Cooling' : 'Fan'}
             </span>
           ) : null}
           {data?.demo ? (
-            <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[11px] font-medium tracking-wide text-amber-300">
+            <span className="rounded-full border border-amber-400/30 bg-amber-400/10 px-2.5 py-1 text-[16px] font-medium tracking-wide text-amber-300">
               Demo thermostat
             </span>
           ) : null}
         </div>
       </div>
 
-      {loading && !data ? <p className="mt-3 text-sm text-slate-400">Loading thermostat…</p> : null}
-      {error ? <p className="mt-2 text-sm text-rose-300">{error}</p> : null}
+      {loading && !data ? <p className="mt-3 text-[18px] text-slate-400">Loading thermostat…</p> : null}
+      {error ? <p className="mt-2 text-[18px] text-rose-300">{error}</p> : null}
       {!loading && data && !data.available ? (
-        <p className="mt-3 text-sm text-slate-400">Home thermostat was not found in Home Assistant.</p>
+        <p className="mt-3 text-[18px] text-slate-400">Home thermostat was not found in Home Assistant.</p>
       ) : null}
 
       {data?.available ? (
         <>
           <div className="mt-2 flex items-end justify-between gap-3">
             <div>
-              <p className="text-[11px] tracking-wide text-slate-400 uppercase">Inside</p>
-              <p className="text-3xl font-semibold tracking-tight text-slate-50 tabular-nums">
+              <p className="text-[16px] tracking-wide text-slate-400 uppercase">Inside</p>
+              <p className="text-4xl font-semibold tracking-tight text-slate-50 tabular-nums">
                 {formatClimateTemp(data.currentTemperatureF)}
               </p>
             </div>
             <div className="text-right">
-              <p className="text-[11px] tracking-wide text-slate-400 uppercase">Setpoint</p>
+              <p className="text-[16px] tracking-wide text-slate-400 uppercase">Setpoint</p>
               <div className="mt-1 flex items-center justify-end gap-1.5">
                 <TempButton
                   label="Lower temperature"
@@ -116,7 +116,7 @@ export function EcobeeWidget({
                 >
                   −
                 </TempButton>
-                <span className={`min-w-[3.6rem] text-center text-lg font-semibold tabular-nums ${setpointTone.text}`}>
+                <span className={`min-w-[4.2rem] text-center text-2xl font-semibold tabular-nums ${setpointTone.text}`}>
                   {formatClimateSetpoint(data)}
                 </span>
                 <TempButton
@@ -133,12 +133,12 @@ export function EcobeeWidget({
 
           <dl className="mt-4 grid grid-cols-2 gap-1.5">
             <Stat
-              icon={<HumidityIcon className="h-3.5 w-3.5" />}
+              icon={<HumidityIcon className="h-5 w-5" />}
               label="Humidity"
               value={data.humidity === null ? '—' : `${Math.round(data.humidity)}%`}
             />
             <Stat
-              icon={<HomeIcon className="h-3.5 w-3.5" />}
+              icon={<HomeIcon className="h-5 w-5" />}
               label="Occupancy"
               value={data.occupied === null ? '—' : data.occupied ? 'Home' : 'Away'}
             />
@@ -231,7 +231,7 @@ function TempButton({
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className={`inline-flex h-7 w-7 items-center justify-center rounded-full border text-base font-semibold disabled:opacity-40 ${tone.button}`}
+      className={`inline-flex h-9 w-9 items-center justify-center rounded-full border text-xl font-semibold disabled:opacity-40 ${tone.button}`}
     >
       {children}
     </button>
@@ -241,11 +241,11 @@ function TempButton({
 function Stat({ icon, label, value }: { icon?: ReactNode; label: string; value: string }) {
   return (
     <div className="dash-tile px-2 py-1.5">
-      <dt className="flex items-center gap-1 text-[10px] tracking-wide text-slate-400 uppercase">
+      <dt className="flex items-center gap-1 text-[15px] tracking-wide text-slate-400 uppercase">
         {icon}
         {label}
       </dt>
-      <dd className="mt-0.5 truncate text-xs font-semibold text-slate-50">{value}</dd>
+      <dd className="mt-0.5 truncate text-[16px] font-semibold text-slate-50">{value}</dd>
     </div>
   )
 }
@@ -282,11 +282,11 @@ function MenuStat({
         onClick={onToggle}
         className={`dash-tile w-full px-2 py-1.5 text-left ${open ? 'border-orange-400/40 bg-orange-400/10' : ''}`}
       >
-        <span className="flex items-center justify-between gap-1 text-[10px] tracking-wide text-slate-400 uppercase">
+        <span className="flex items-center justify-between gap-1 text-[15px] tracking-wide text-slate-400 uppercase">
           {label}
           <span aria-hidden="true">▾</span>
         </span>
-        <span className="mt-0.5 block truncate text-xs font-semibold text-slate-50">{value}</span>
+        <span className="mt-0.5 block truncate text-[16px] font-semibold text-slate-50">{value}</span>
       </button>
       {open ? (
         <ul
@@ -305,7 +305,7 @@ function MenuStat({
                   role="option"
                   aria-selected={active}
                   onClick={() => onSelect(option)}
-                  className={`flex w-full px-2 py-1 text-left text-xs ${
+                  className={`flex w-full px-2 py-1 text-left text-[16px] ${
                     active ? 'bg-orange-400/15 text-orange-200' : 'text-slate-100 hover:bg-white/6'
                   }`}
                 >

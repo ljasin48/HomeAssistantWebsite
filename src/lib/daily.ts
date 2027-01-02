@@ -78,6 +78,23 @@ export async function fetchDaily(options?: { emptyCalendar?: boolean }): Promise
   return response.json() as Promise<DailyPayload>
 }
 
+export async function fetchCalendar(options: {
+  start: Date
+  end: Date
+  emptyCalendar?: boolean
+}): Promise<DailyCalendar> {
+  const params = new URLSearchParams({
+    start: options.start.toISOString(),
+    end: options.end.toISOString(),
+  })
+  if (options.emptyCalendar) params.set('calendar', 'empty')
+  const response = await fetch(`/api/calendar?${params.toString()}`)
+  if (!response.ok) {
+    throw new Error('Unable to load calendar data')
+  }
+  return response.json() as Promise<DailyCalendar>
+}
+
 export function remainingEvents(events: CalendarEvent[], now = new Date()): CalendarEvent[] {
   return events.filter((event) => eventEnd(event).getTime() > now.getTime() || event.allDay)
 }
@@ -113,13 +130,47 @@ export function upcomingEvents(events: CalendarEvent[], limit = 3, now = new Dat
     .slice(0, limit)
 }
 
-export function isEventToday(event: CalendarEvent, now = new Date()): boolean {
+export function startOfLocalDay(value = new Date()): Date {
+  return new Date(value.getFullYear(), value.getMonth(), value.getDate())
+}
+
+export function eventOccursOnDay(event: CalendarEvent, day: Date): boolean {
+  const dayStart = startOfLocalDay(day)
+  const dayEnd = new Date(dayStart)
+  dayEnd.setDate(dayEnd.getDate() + 1)
   const start = eventStart(event)
-  return (
-    start.getFullYear() === now.getFullYear() &&
-    start.getMonth() === now.getMonth() &&
-    start.getDate() === now.getDate()
-  )
+  let end = eventEnd(event)
+  if (event.allDay && end.getTime() <= start.getTime()) {
+    end = new Date(start)
+    end.setDate(end.getDate() + 1)
+  }
+  return start.getTime() < dayEnd.getTime() && end.getTime() > dayStart.getTime()
+}
+
+export function eventsOnDay(events: CalendarEvent[], day = new Date()): CalendarEvent[] {
+  return events
+    .filter((event) => eventOccursOnDay(event, day))
+    .slice()
+    .sort((a, b) => eventStart(a).getTime() - eventStart(b).getTime() || a.summary.localeCompare(b.summary))
+}
+
+export function isEventToday(event: CalendarEvent, now = new Date()): boolean {
+  return eventOccursOnDay(event, now)
+}
+
+export function monthGridDays(month: Date): Date[] {
+  const first = new Date(month.getFullYear(), month.getMonth(), 1)
+  const start = new Date(first)
+  start.setDate(first.getDate() - first.getDay())
+  return Array.from({ length: 42 }, (_, index) => {
+    const day = new Date(start)
+    day.setDate(start.getDate() + index)
+    return day
+  })
+}
+
+export function formatMonthTitle(month: Date): string {
+  return month.toLocaleDateString([], { month: 'long', year: 'numeric' })
 }
 
 export function formatEventTime(event: CalendarEvent): string {
@@ -232,8 +283,20 @@ export function formatLongDate(date: Date): string {
   })
 }
 
+const JOINED_CONDITIONS: Record<string, string> = {
+  partlycloudy: 'partly cloudy',
+  clearnight: 'clear night',
+  lightningrainy: 'lightning rainy',
+  snowyrainy: 'snowy rainy',
+  windyvariant: 'windy variant',
+}
+
 export function formatCondition(condition: string): string {
-  return condition
-    .replace(/[-_]/g, ' ')
-    .replace(/\b\w/g, (letter) => letter.toUpperCase())
+  const trimmed = condition.trim()
+  if (!trimmed) return condition
+  const joinedKey = trimmed.toLowerCase().replace(/[-_\s]+/g, '')
+  const words = (JOINED_CONDITIONS[joinedKey] ?? trimmed.toLowerCase().replace(/[-_]+/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim()
+  return words.charAt(0).toUpperCase() + words.slice(1)
 }
