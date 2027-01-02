@@ -12,13 +12,7 @@ import {
   type ForecastPoint,
 } from '../lib/daily'
 import { formatTemperatureF } from '../lib/weather'
-import { useCrypto } from '../hooks/useCrypto'
-import { useNews } from '../hooks/useNews'
-import { useStocks } from '../hooks/useStocks'
-import { CryptoWidget } from './CryptoWidget'
 import { EcobeeWidget } from './EcobeeWidget'
-import { NewsWidget } from './NewsWidget'
-import { StocksWidget } from './StocksWidget'
 import {
   CalendarIcon,
   ClockIcon,
@@ -64,18 +58,14 @@ export function DailySection({
   onClimateHvacMode,
   onClimateFanMode,
 }: DailySectionProps) {
-  const stocks = useStocks()
-  const news = useNews()
-  const crypto = useCrypto()
-
   return (
     <section className="flex h-full min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden" aria-label="Overview">
       {loading ? <p className="shrink-0 text-[18px] text-slate-400">Loading daily conditions…</p> : null}
       {error ? <p className="shrink-0 text-[18px] text-rose-300">{error}</p> : null}
 
-      <div className="grid min-h-0 min-w-0 shrink-0 items-stretch gap-2 overflow-hidden grid-cols-[minmax(0,0.86fr)_minmax(0,1.12fr)_minmax(248px,1.02fr)]">
-        {data ? <CalendarPanel data={data} /> : <article className="dash-card min-h-[12rem] p-3" />}
-        {data ? <WeatherForecastPanel data={data} /> : <article className="dash-card min-h-[12rem] p-3" />}
+      <div className="grid min-h-0 min-w-0 flex-1 items-stretch gap-2 overflow-hidden grid-cols-[minmax(0,0.86fr)_minmax(0,1.12fr)_minmax(248px,1.02fr)]">
+        {data ? <CalendarPanel data={data} /> : <article className="dash-card min-h-0 p-3" />}
+        {data ? <WeatherForecastPanel data={data} /> : <article className="dash-card min-h-0 p-3" />}
         <EcobeeWidget
           data={climate}
           error={climateError}
@@ -85,26 +75,6 @@ export function DailySection({
           onPreset={onClimatePreset}
           onHvacMode={onClimateHvacMode}
           onFanMode={onClimateFanMode}
-        />
-      </div>
-
-      <div className="grid min-h-0 min-w-0 flex-1 items-stretch gap-2 overflow-hidden grid-cols-[minmax(0,0.86fr)_minmax(0,1.12fr)_minmax(248px,1.02fr)]">
-        <NewsWidget data={news.data} error={news.error} loading={news.loading} tab={news.tab} onTab={news.setTab} />
-        <StocksWidget
-          data={stocks.data}
-          error={stocks.error}
-          loading={stocks.loading}
-          range={stocks.range}
-          onRange={stocks.setRange}
-          onSaveTickers={stocks.saveTickers}
-        />
-        <CryptoWidget
-          data={crypto.data}
-          error={crypto.error}
-          loading={crypto.loading}
-          range={crypto.range}
-          onRange={crypto.setRange}
-          onSaveCoins={crypto.saveCoins}
         />
       </div>
     </section>
@@ -124,7 +94,7 @@ function WeatherForecastPanel({ data }: { data: DailyPayload }) {
 
   return (
     <article
-      className={`dash-card flex h-auto min-h-0 min-w-0 flex-col overflow-hidden p-3 ${weatherCardClass(condition)}`}
+      className={`dash-card flex h-full min-h-0 min-w-0 flex-col overflow-hidden p-3 ${weatherCardClass(condition)}`}
       aria-label="Weather"
       data-weather={mood}
       data-condition={condition}

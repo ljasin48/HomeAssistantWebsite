@@ -175,7 +175,7 @@ function MarketRow({
 
   return (
     <li
-      className="dash-tile relative grid grid-cols-[4rem_minmax(0,1fr)_auto] items-center gap-1.5 px-2 py-1"
+      className="dash-tile relative grid grid-cols-[5.5rem_minmax(0,1fr)_auto] items-center gap-1.5 px-2 py-1"
       onPointerDown={startPress}
       onPointerUp={clearTimer}
       onPointerLeave={clearTimer}

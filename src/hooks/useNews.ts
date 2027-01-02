@@ -1,5 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { fetchNews, fetchNewsSettings, saveNewsTab, type NewsPayload, type NewsTab } from '../lib/news'
+import {
+  fetchNews,
+  fetchNewsSettings,
+  saveNewsSettings,
+  type NewsPayload,
+  type NewsTab,
+  type NewsTopic,
+} from '../lib/news'
 
 const POLL_MS = 5 * 60 * 1000
 const SETTINGS_POLL_MS = 2000
@@ -9,15 +16,20 @@ export function useNews(): {
   error: string | null
   loading: boolean
   tab: NewsTab
+  topic: NewsTopic
   setTab: (tab: NewsTab) => void
+  setTopic: (topic: NewsTopic) => void
 } {
   const [data, setData] = useState<NewsPayload | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [tab, setTabState] = useState<NewsTab>('local')
+  const [topic, setTopicState] = useState<NewsTopic>('science')
   const savingRef = useRef(false)
   const tabRef = useRef(tab)
+  const topicRef = useRef(topic)
   tabRef.current = tab
+  topicRef.current = topic
 
   useEffect(() => {
     let cancelled = false
@@ -54,6 +66,7 @@ export function useNews(): {
         const settings = await fetchNewsSettings()
         if (cancelled || savingRef.current) return
         if (settings.tab !== tabRef.current) setTabState(settings.tab)
+        if (settings.topic !== topicRef.current) setTopicState(settings.topic)
       } catch {
         // Keep the current tab if the server setting cannot be read.
       }
@@ -72,12 +85,22 @@ export function useNews(): {
   const setTab = (next: NewsTab) => {
     setTabState(next)
     savingRef.current = true
-    void saveNewsTab(next)
+    void saveNewsSettings({ tab: next })
       .catch(() => undefined)
       .finally(() => {
         savingRef.current = false
       })
   }
 
-  return { data, error, loading, tab, setTab }
+  const setTopic = (next: NewsTopic) => {
+    setTopicState(next)
+    savingRef.current = true
+    void saveNewsSettings({ topic: next })
+      .catch(() => undefined)
+      .finally(() => {
+        savingRef.current = false
+      })
+  }
+
+  return { data, error, loading, tab, topic, setTab, setTopic }
 }

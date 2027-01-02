@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react'
-import { BoltIcon, CalendarIcon, DevicesIcon, HomeIcon } from './Icons'
+import { BoltIcon, CalendarIcon, ChartIcon, DevicesIcon, HomeIcon, NewsIcon } from './Icons'
 
 export const KIOSK_SECTIONS = [
   { id: 'overview', label: 'Overview' },
   { id: 'calendar', label: 'Calendar' },
+  { id: 'news', label: 'News' },
+  { id: 'markets', label: 'Markets' },
   { id: 'devices', label: 'Devices' },
   { id: 'tesla', label: 'Tesla' },
 ] as const
@@ -12,6 +14,8 @@ export type KioskSectionId = (typeof KIOSK_SECTIONS)[number]['id']
 
 const SECTION_ICONS: Record<KioskSectionId, (className: string) => ReactNode> = {
   overview: (className) => <HomeIcon className={className} />,
+  news: (className) => <NewsIcon className={className} />,
+  markets: (className) => <ChartIcon className={className} />,
   calendar: (className) => <CalendarIcon className={className} />,
   devices: (className) => <DevicesIcon className={className} />,
   tesla: (className) => <BoltIcon className={className} />,

@@ -17,8 +17,10 @@ const DEFAULT_TICKERS = ['QQQ', 'AAPL']
 const TICKER_RE = /^[A-Z][A-Z0-9.]{0,9}$/
 const STOCK_RANGES = new Set(['day', 'month', 'year', 'ytd'])
 const NEWS_TABS = new Set(['local', 'national', 'global'])
+const NEWS_TOPICS = new Set(['science', 'technology', 'health', 'business'])
 const DEFAULT_RANGE = 'day'
 const DEFAULT_NEWS_TAB = 'local'
+const DEFAULT_NEWS_TOPIC = 'science'
 const MAX_TICKERS = 6
 const PINNED_COINS = ['BTC', 'ETH']
 const PINNED_COIN_SET = new Set(PINNED_COINS)
@@ -51,6 +53,26 @@ const NEWS_FEEDS = {
     id: 'bbc',
     credit: 'BBC News',
     url: 'https://feeds.bbci.co.uk/news/rss.xml',
+  },
+  science: {
+    id: 'science',
+    credit: 'BBC Science',
+    url: 'https://feeds.bbci.co.uk/news/science_and_environment/rss.xml',
+  },
+  technology: {
+    id: 'technology',
+    credit: 'BBC Technology',
+    url: 'https://feeds.bbci.co.uk/news/technology/rss.xml',
+  },
+  health: {
+    id: 'health',
+    credit: 'BBC Health',
+    url: 'https://feeds.bbci.co.uk/news/health/rss.xml',
+  },
+  business: {
+    id: 'business',
+    credit: 'BBC Business',
+    url: 'https://feeds.bbci.co.uk/news/business/rss.xml',
   },
 }
 
@@ -128,7 +150,7 @@ export function registerTodayRoutes(app) {
       return
     }
     writeNewsSettings(settings)
-    res.json({ saved: true, tab: settings.tab })
+    res.json({ saved: true, tab: settings.tab, topic: settings.topic })
   })
 }
 
@@ -295,16 +317,26 @@ function displayTickers(extra) {
 }
 
 async function loadNewsPayload() {
-  const [kdka, wtae, national, global] = await Promise.all([
+  const [kdka, wtae, national, global, science, technology, health, business] = await Promise.all([
     loadFeed('kdka'),
     loadFeed('wtae'),
     loadFeed('npr'),
     loadFeed('bbc'),
+    loadFeed('science', 12),
+    loadFeed('technology', 12),
+    loadFeed('health', 12),
+    loadFeed('business', 12),
   ])
   return {
     local: mergeLocalFeeds(kdka, wtae),
     national,
     global,
+    topics: {
+      science,
+      technology,
+      health,
+      business,
+    },
   }
 }
 
@@ -323,14 +355,14 @@ function publishedMs(value) {
   return Number.isFinite(time) ? time : 0
 }
 
-async function loadFeed(feedId) {
+async function loadFeed(feedId, limit = 8) {
   const feed = NEWS_FEEDS[feedId]
   const cached = newsCache.get(feed.id)
   if (cached && cached.expiresAt > Date.now()) return cached.payload
 
   try {
     const xml = await fetchText(feed.url)
-    const items = parseRssItems(xml, feed.credit).slice(0, 8)
+    const items = parseRssItems(xml, feed.credit).slice(0, limit)
     const payload = {
       id: feed.id,
       credit: feed.credit,
@@ -605,23 +637,35 @@ function normalizeTickerList(value) {
 
 function readNewsSettings() {
   try {
-    if (!existsSync(NEWS_FILE)) return { saved: false, tab: DEFAULT_NEWS_TAB }
-    const settings = normalizeNewsSettings(JSON.parse(readFileSync(NEWS_FILE, 'utf8')))
-    if (!settings) return { saved: false, tab: DEFAULT_NEWS_TAB }
-    return { saved: true, tab: settings.tab }
+    if (!existsSync(NEWS_FILE)) return { saved: false, tab: DEFAULT_NEWS_TAB, topic: DEFAULT_NEWS_TOPIC }
+    const raw = JSON.parse(readFileSync(NEWS_FILE, 'utf8'))
+    return {
+      saved: true,
+      tab: NEWS_TABS.has(raw?.tab) ? raw.tab : DEFAULT_NEWS_TAB,
+      topic: NEWS_TOPICS.has(raw?.topic) ? raw.topic : DEFAULT_NEWS_TOPIC,
+    }
   } catch {
-    return { saved: false, tab: DEFAULT_NEWS_TAB }
+    return { saved: false, tab: DEFAULT_NEWS_TAB, topic: DEFAULT_NEWS_TOPIC }
   }
 }
 
 function writeNewsSettings(settings) {
   mkdirSync(DATA_DIR, { recursive: true })
-  writeFileSync(NEWS_FILE, `${JSON.stringify({ tab: settings.tab }, null, 2)}\n`)
+  writeFileSync(NEWS_FILE, `${JSON.stringify({ tab: settings.tab, topic: settings.topic }, null, 2)}\n`)
 }
 
 function normalizeNewsSettings(input) {
-  if (!input || typeof input !== 'object' || !NEWS_TABS.has(input.tab)) return null
-  return { tab: input.tab }
+  if (!input || typeof input !== 'object') return null
+  const current = readNewsSettings()
+  const hasTab = input.tab !== undefined
+  const hasTopic = input.topic !== undefined
+  if (!hasTab && !hasTopic) return null
+  if (hasTab && !NEWS_TABS.has(input.tab)) return null
+  if (hasTopic && !NEWS_TOPICS.has(input.topic)) return null
+  return {
+    tab: hasTab ? input.tab : current.tab,
+    topic: hasTopic ? input.topic : current.topic,
+  }
 }
 
 function normalizeRange(value, strict = false) {

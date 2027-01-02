@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { CalendarSection } from './components/CalendarSection'
 import { DailySection } from './components/DailySection'
 import { DevicesSection } from './components/DevicesSection'
+import { MarketsSection } from './components/MarketsSection'
+import { NewsSection } from './components/NewsSection'
 import { Header } from './components/Header'
 import { KioskNav, type KioskSectionId } from './components/KioskNav'
 import { TeslaSection } from './components/TeslaSection'
@@ -71,6 +73,18 @@ export default function App() {
                   void climate.setFanMode(fanMode)
                 }}
               />
+            </div>
+            <div
+              className={`h-full min-h-0 min-w-0 ${section === 'news' ? 'flex' : 'hidden'}`}
+              hidden={section !== 'news'}
+            >
+              <NewsSection />
+            </div>
+            <div
+              className={`h-full min-h-0 min-w-0 ${section === 'markets' ? 'flex' : 'hidden'}`}
+              hidden={section !== 'markets'}
+            >
+              <MarketsSection />
             </div>
             <div
               className={`h-full min-h-0 min-w-0 ${section === 'calendar' ? 'flex' : 'hidden'}`}
