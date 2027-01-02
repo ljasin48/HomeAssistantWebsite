@@ -173,6 +173,55 @@ export function formatMonthTitle(month: Date): string {
   return month.toLocaleDateString([], { month: 'long', year: 'numeric' })
 }
 
+export function startOfWeek(value: Date): Date {
+  const day = startOfLocalDay(value)
+  day.setDate(day.getDate() - day.getDay())
+  return day
+}
+
+export function weekDays(value: Date): Date[] {
+  const start = startOfWeek(value)
+  return Array.from({ length: 7 }, (_, index) => {
+    const day = new Date(start)
+    day.setDate(start.getDate() + index)
+    return day
+  })
+}
+
+export function formatWeekTitle(value: Date): string {
+  const days = weekDays(value)
+  const start = days[0]
+  const end = days[6]
+  if (start.getMonth() === end.getMonth() && start.getFullYear() === end.getFullYear()) {
+    const month = start.toLocaleDateString([], { month: 'short' })
+    return `${month} ${start.getDate()} – ${end.getDate()}, ${end.getFullYear()}`
+  }
+  const startLabel = start.toLocaleDateString([], { month: 'short', day: 'numeric' })
+  const endLabel = end.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' })
+  return `${startLabel} – ${endLabel}`
+}
+
+export function formatDayTitle(value: Date): string {
+  return value.toLocaleDateString([], {
+    weekday: 'long',
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+  })
+}
+
+export function shiftCalendarCursor(value: Date, view: 'month' | 'week' | 'day', delta: number): Date {
+  if (view === 'month') {
+    const next = new Date(value.getFullYear(), value.getMonth() + delta, 1)
+    const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate()
+    next.setDate(Math.min(value.getDate(), lastDay))
+    return next
+  }
+  const next = startOfLocalDay(value)
+  next.setDate(next.getDate() + delta * (view === 'week' ? 7 : 1))
+  return next
+}
+
 export function formatEventTime(event: CalendarEvent): string {
   if (event.allDay) return 'All day'
   return eventStart(event).toLocaleTimeString([], {
